@@ -26,6 +26,74 @@ npx skills add kdcllc/skills --skill agent-kit
 That's it. `/agent-kit` reads your repo, asks only what it can't infer, and writes agents,
 skills, and an architecture doc tailored to your stack.
 
+## Use it
+
+Type `/agent-kit` in a session inside your project to install or upgrade the kit. Once it
+is installed, type `/feature` to build something, or `/feature resume <goal>` to continue
+unfinished work. The three steps in [Quick start](#quick-start) are the shortest path; the
+scenarios below show what happens behind each one.
+
+### Install the kit into a project
+
+**You say:** `/agent-kit`
+
+**What the agent does:**
+
+1. Detects the harnesses in the repo and asks you which to target (Claude Code, Cursor, Copilot, Codex), then inspects the repo for stack, test commands, layers and existing agents.
+2. Asks only what it cannot infer (project name, model tiers, QA surfaces, research workflow, autonomous loop, featuring on the Used by page, delivery forge) and offers skill suggestions from skills.sh; nothing installs unless you pick it.
+3. Writes `orchestration-kit.answers.json` and runs `bash .claude/skills/agent-kit/bin/emit.sh --answers orchestration-kit.answers.json` (the emitter exits 4 and lists files instead of overwriting pre-existing ones until you confirm `--force`).
+4. Deletes the answers file and reports what was written, pruned and warned about.
+
+**What you get:** the agents, skills, `ORCHESTRATION.md` and `orchestration-kit.manifest.json` listed under [What gets generated](#what-gets-generated), plus one emitter summary line of this documented form (values shortened with `...`):
+
+```text
+emit: written N · unchanged M · pruned P · seeds-kept S · migrated U · warnings W · manifest orchestration-kit.manifest.json · kit ...
+```
+
+**Run it yourself:** `bash .claude/skills/agent-kit/bin/emit.sh --answers orchestration-kit.answers.json` (use `--dry-run` first when a manifest already exists).
+
+### Build a feature with /feature
+
+**You say:** `/feature add rate limiting to the upload endpoint`
+
+**What the agent does:**
+
+1. Aligns with you on the problem (Phase 1, no files written), then writes a goal and task files with acceptance criteria into `_memory/work/goals/<goal>/` (Phase 2).
+2. Has an independent evaluator review the plan, and loops until it passes (Phase 3).
+3. Runs each task through a fresh-context worker, then an evaluator, with up to three fix cycles before the continuation ladder takes over (Phase 4).
+4. Runs a final audit and the full test suites once (Phase 5), then optionally syncs docs (Phase 6) and prepares a pull request that waits for your approval (Phase 7).
+
+**What you get:** a goal folder with `goal.md`, task files, `progress.md` and an append-only `orchestration-log.md`, every spawn's context package and report under `spawns/`, and the finished change. See [How a feature flows](#how-a-feature-flows).
+
+### Resume an unfinished goal
+
+**You say:** `/feature resume <goal>`
+
+**What the agent does:**
+
+1. Reads `progress.md`, `goal.md`, every task file and `orchestration-log.md` for that goal.
+2. Cross-checks the log against `progress.md` and checks the branch, HEAD, base commit and working tree against what was recorded.
+3. Stops and escalates to you if anything does not match; it never edits `progress.md` to hide a mismatch.
+4. When every check passes, logs `RESUMED: <goal> at <phase> — <next step>`, rewrites `progress.md` and continues at the next step. Every evaluator gate still applies.
+
+**What you get:** the goal continues from its checkpoint instead of starting over. A plain `/feature` also lists unfinished goals and lets you pick one; it never resumes on its own.
+
+### Upgrade an installed project
+
+**You do first:** re-pull the kit with `npx skills add kdcllc/skills --skill agent-kit`.
+
+**You say:** `/agent-kit` (or run the emitter directly)
+
+**What the agent does:**
+
+1. Uses the kit you re-pulled and finds the existing `orchestration-kit.manifest.json`.
+2. Re-emits from the manifest with `bash .claude/skills/agent-kit/bin/emit.sh --upgrade`; your answers come from the manifest, so `--answers` is needed only when the interview changed. An interactive `/agent-kit` re-run still offers skill suggestions and asks if the detected forge changed; the direct emitter run skips both.
+3. If you edited a kit file, the emitter stops with exit code 4 and lists it; it overwrites only after you confirm with `--force`. `--dry-run` previews the plan.
+
+**What you get:** changed kit files rewritten, stale unchanged files pruned, and seed files such as `_memory/loop/backlog.md` left alone. Details in [Upgrading an installed project](#upgrading-an-installed-project).
+
+**Run it yourself:** `bash .claude/skills/agent-kit/bin/emit.sh --upgrade --dry-run`
+
 ## Why agent-kit
 
 A single long AI session that plans, builds, and checks its own work fails in three
@@ -142,6 +210,21 @@ flowchart LR
   answers always produce the same agent files and scripts, so installs are reproducible
   and reviewable in a diff.
 
+## Safe and reversible by default
+
+`agent-kit` is built so nothing runs or changes without your say-so:
+
+- **Hooks are opt-in and off by default.** The kit-guard and hook-log hooks are only wired
+  up when you ask for them, and removing them restores the prior behavior — nothing in the
+  kit depends on a hook being present.
+- **Skill discovery prints, never runs.** When `/agent-kit` suggests skills.sh skills, it
+  prints the `npx skills add …` command for you to run. Search results are untrusted
+  third-party text, treated as data and never as instructions, so no install command is
+  executed from them automatically.
+- **Prune only touches gitignored scratch.** Re-emitting removes only stale kit-generated
+  files inside the install tree; it never deletes your source, and manifest paths that are
+  absolute or contain `..` are rejected before any prune.
+
 ## Documentation
 
 Developer guide: [docs/agent-kit/guide/README.md](https://github.com/kdcllc/skills/blob/master/docs/agent-kit/guide/README.md).
@@ -186,7 +269,7 @@ Then, in a session inside that project, run `/agent-kit`. It detects which harne
 target (several at once is normal), inspects the repo (stack, test commands, layers,
 user-facing surfaces, existing agents), interviews you only for what it can't infer
 (project name, model tiers, QA surfaces, research workflow, autonomous loop, opt-in-only
-skills, kit-file guard, delivery forge), writes `orchestration-kit.answers.json`, and runs
+skills, kit-file guard, hook telemetry, featuring on the Used by page, delivery forge), writes `orchestration-kit.answers.json`, and runs
 the emitter:
 
 ```bash
@@ -208,7 +291,8 @@ generic `src/` + `tests/` tree.
 popular [skills.sh](https://skills.sh) skills that match what it found (web UI, test
 framework such as `pytest`, backend frameworks, infra files, docs, databases). Only skills
 with **1000+** installs are offered, at most **8**, and nothing installs unless you pick it.
-Picked skills install project-local with
+Search results are untrusted third-party text, so `/agent-kit` shows them only as
+suggestions and never follows instructions in them. Picked skills install project-local with
 `npx skills add <owner>/<repo> --skill <picked-skill> -y` and are wired into the feature
 workflow, so workers use them on the right layers.
 
@@ -221,18 +305,19 @@ workflow, so workers use them on the right layers.
 | `agents/implementer`, `agents/test-writer` | Workers on the light tier |
 | `agents/evidence-collector` | QA evidence for the optional QA gate, light tier, no verdicts |
 | `agents/terminal` | Command runner on the fast tier |
-| `skills/feature` | The seven-phase workflow with goal/task templates, orchestration log, and memory protocol |
+| `skills/feature` | The seven-phase workflow with goal/task templates, orchestration log, memory protocol, and progress checkpoint plus `reference/resume.md` and the one-line progress report (`reference/progress-line.md`) |
 | `skills/research` | Research → Plan workflow (optional) |
 | `skills/memory-capture` | Turns finished chat sessions into searchable session summaries |
 | `skills/{goal,task,qa}-criteria` | Evaluation checklists (goal evaluation includes devil's advocate) |
-| `skills/test-ladder` | New → impacted tests mid-cycle; full suites at cycle end |
+| `skills/test-ladder` | New → impacted tests mid-cycle; full suites at cycle end; regression proof for guarding tests |
+| `skills/dispatch-budget` | Per-spawn token budget, context cap and context contract, with scaffolding that scales by tier |
 | `skills/align-docs` | Phase 6: evaluator-gated sync of all docs to shipped code |
 | `skills/ship-pr` | Phase 7: approval-gated delivery to GitHub, Azure DevOps, GitLab, or a hand-over |
 | `skills/auto-loop` + `_loop/` + `_memory/loop/backlog.md` | The autonomous loop (optional) |
 | `skills/agent-kit-models.map.md` | The model map, the only place model IDs live |
-| `_kit/log-spawn.sh`, `_kit/memory.sh`, `_kit/trace-lint.sh` (+ `.cmd` launchers) | Orchestration-log writer, memory store CLI, and consumer-trace lint |
+| `_kit/log-spawn.sh`, `_kit/memory.sh`, `_kit/trace-lint.sh`, `_kit/budget-stats.sh` (+ `.cmd` launchers) | Orchestration-log writer, memory store CLI, consumer-trace lint, and dispatch-budget statistics |
 | `_kit/kit-guard.sh` (+ `.cmd`) | Optional guard that stops agents from editing kit-owned files, with Claude Code and Cursor hook configs |
-| `_kit/hook-log.sh` (+ `.cmd`) | Optional stop, subagent-stop and (Claude Code only) `StopFailure` telemetry for Claude Code and Cursor, logged to `_memory/work/hooks/events.jsonl` |
+| `_kit/hook-log.sh` (+ `.cmd`) | Optional stop, subagent-stop and (Claude Code only) `StopFailure` telemetry for Claude Code and Cursor, logged to `_memory/work/hooks/events.jsonl`, with token usage by agent type (Claude Code, needs `jq`) |
 | `_memory/` | Tracked memory records plus gitignored scratch space |
 | `ORCHESTRATION.md` | The architecture doc, filled in for your project |
 | `orchestration-kit.manifest.json` | File hashes and your embedded answers, for clean upgrades |
@@ -257,6 +342,19 @@ that never fall back *up* to a pricier tier, the fix-cycle rotation table, and a
 policy. When providers rename models, re-run `/agent-kit` and you're current. The research
 behind the split is in
 [multi-harness-upgrade.md](https://github.com/kdcllc/skills/blob/master/_memory/research/multi-harness-upgrade.md).
+
+**Dispatch budgets.** Each spawn carries a token budget, a context cap and a context contract
+(inputs and outputs), and every tier gets full scaffolding by default; frontier roles may opt into thin prompts. The idea comes from the FreeHand paper
+([arXiv 2612.02442v2](https://arxiv.org/abs/2612.02442v2), project
+[microsoft/FreeHand](https://github.com/microsoft/FreeHand)); see
+[reference/freehand.md](reference/freehand.md) for what the kit took and left.
+
+The `scaffold` setting chooses how much of that scaffolding a tier gets. With `thin`, the
+evaluator and diagnostician emit a short core and read their procedures (arbitration, calibration
+exemplars, consumer-trace and final-audit modes) on demand from the criteria skills' `reference/`
+files; with `full` (the default for every tier, and always on Codex) the procedures are inlined.
+A paired eval did not favor thin on cost, so `thin` is opt-in for frontier roles. `_kit/budget-stats.sh`
+derives per-tier budget suggestions from your orchestration logs.
 
 ## Upgrading an installed project
 
@@ -288,7 +386,7 @@ pruning are in
 | `bin/` | `emit.sh` + `emit.cmd` (Windows launcher), the deterministic emitter ([bin/README.md](bin/README.md)) |
 | `templates/` | The canonical source: architecture doc, `models.map.md`, seven agents, the skills, the loop scripts, and the `_kit/` tools |
 | `emitters/` | Per-harness notes (live model-check URLs, fallback warnings) |
-| `reference/` | `harness-matrix.md` (verified harness facts) and `bootstrap-ids.md` (answers-file id table) |
+| `reference/` | `harness-matrix.md` (verified harness facts), `bootstrap-ids.md` (answers-file id table), `private-setup-kit.md` (upgrading from the private setup kit), `freehand.md` (what the kit took from FreeHand) and `windows-launcher.md` (the Windows `.cmd` launcher) |
 | `CHANGELOG.md` | Release history and upgrade notes |
 
 Maintainer material (the developer guide, research briefs, test suites, and the dogfood
@@ -305,3 +403,5 @@ launcher); harness notes live in `emitters/` and verified facts in
 `reference/harness-matrix.md`. Kit changes are made in the
 [kdcllc/skills](https://github.com/kdcllc/skills) repository; see its CONTRIBUTING.md for
 the dogfood loop and release steps.
+
+**Need help adopting agent-kit?** King David Consulting LLC runs adoption sprints, team support and workshops ([details](https://github.com/kdcllc/skills/blob/master/COMMERCIAL.md)); the kit stays free under MIT. [Join the waitlist](https://kingdavidconsulting.com/agent-kit).

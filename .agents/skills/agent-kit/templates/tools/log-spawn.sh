@@ -9,6 +9,7 @@
 #   log-spawn.sh spawn   --goal <name> --agent <agent> --phase <text>
 #                        --model-requested <id> --context <path>
 #                        [--writes <text>] [--why <text>] [--expect <text>]
+#                        [--budget-tokens <N>] [--context-cap <B>]
 #     Appends (preceded by one blank line):
 #       ### <ts> — SPAWN <agent> (<phase>) [#NN]
 #       - agent: <agent> · model requested: <id>
@@ -18,11 +19,21 @@
 #       - context: <path as given> · context_chars: <N>
 #     NN = two digits parsed from the context file basename `NN-context.md`;
 #     N  = byte length of the context file.
+#     With --budget-tokens and/or --context-cap (each digits only, else exit 2 with
+#     `invalid --budget-tokens value '<v>'` / `invalid --context-cap value '<v>'`), one more line
+#     follows the context line (the 7th line of the block):
+#       - budget: budget_tokens: <N|n/a> · context_cap: <B|n/a> · over_cap: <yes|no|n/a> · contract: <present|missing-budget|missing-contract|missing-both>
+#     over_cap = yes when N > B (n/a without --context-cap); contract checks the context file
+#     for lines exactly `## Budget` and `## Context contract`. Without either flag no budget
+#     line is written (the entry is unchanged). With or without the flags, stderr gets
+#     `log-spawn: CONTRACT-MISSING <section(s)> in <path>` when a section is missing and
+#     `log-spawn: CONTEXT-OVER-CAP <N>/<B> in <path>` when over cap; both are warnings
+#     (exit 0, stdout stays the one heading line).
 #
 #   log-spawn.sh outcome --goal <name> --spawn <NN> --report <path> --verdict <text>
 #                        --model-reported <text> [--note <text>] [--work-chars <C>]
 #     Appends:
-#       - OUTCOME [#NN]: <verdict> · model reported: <text> · model_check: <match|MISMATCH|unverified> · report: <path> · report_chars: <R> · io_est_tokens: <T> · work_read_chars: <C|n/a> · work_est_tokens: <W|n/a> · running io: <X> · running work: <Y>
+#       - OUTCOME [#NN]: <verdict> · model reported: <text> · model_check: <match|MISMATCH|unverified> · report: <path> · report_chars: <R> · io_est_tokens: <T> · work_read_chars: <C|n/a> · work_est_tokens: <W|n/a> · running io: <X> · running work: <Y>[ · over_budget: <yes|no|n/a>]
 #         <note>                (only with --note; indented two spaces)
 #     model_check compares model families (case-insensitive, first match wins) for the
 #     SPAWN block's `model requested:` id and --model-reported; on MISMATCH one stderr
@@ -35,6 +46,8 @@
 #     comma thousands groups such as 85,000 or 1,234,567; commas are stripped before the
 #     arithmetic, and a malformed group such as 85,00 leaves C n/a) or
 #     overridden by --work-chars (digits only, else exit 2); W = floor(C/4) or n/a;
+#     over_budget is appended only when the SPAWN #NN block has a `- budget:` line with a numeric
+#     budget_tokens: yes when W > budget_tokens, no otherwise, n/a when W is n/a.
 #     X = last `running io: <n>` (fallback: last `running total: <n>` for pre-v0.26 logs;
 #     0 if none) + T; Y = last `running work: <n>` (0 if none) + W (W treated as 0 when n/a).
 #
@@ -104,7 +117,7 @@ usage() {
   cat <<'EOF'
 usage: log-spawn.sh <spawn|outcome|note|keys> [--root <path>] <flags>
   (--root must be non-empty when given; default when omitted is $PWD)
-  spawn   --goal G --agent A --phase P --model-requested M --context _memory/work/goals/G/spawns/NN-context.md [--writes T] [--why T] [--expect T]
+  spawn   --goal G --agent A --phase P --model-requested M --context _memory/work/goals/G/spawns/NN-context.md [--writes T] [--why T] [--expect T] [--budget-tokens N] [--context-cap B]
   outcome --goal G --spawn NN --report _memory/work/goals/G/spawns/NN-report.md --verdict V --model-reported M [--note T] [--work-chars C]
           (OUTCOME adds model_check: match|MISMATCH|unverified; MISMATCH → stderr warning, exit 0)
   note    --goal G --text T
@@ -310,6 +323,7 @@ root="$PWD"
 root_explicit=0
 goal="" agent="" phase="" model_requested="" context="" writes="" why="" expect=""
 spawn_nn="" report="" verdict="" model_reported="" note="" text="" work_chars="" task=""
+budget_tokens="" context_cap=""
 
 need_val() { [ $# -ge 2 ] || die 2 "flag '$1' needs a value"; }
 while [ $# -gt 0 ]; do
@@ -330,6 +344,8 @@ while [ $# -gt 0 ]; do
     --note)            need_val "$@"; note="$2"; shift 2 ;;
     --text)            need_val "$@"; text="$2"; shift 2 ;;
     --work-chars)      need_val "$@"; work_chars="$2"; shift 2 ;;
+    --budget-tokens)   need_val "$@"; budget_tokens="$2"; shift 2 ;;
+    --context-cap)     need_val "$@"; context_cap="$2"; shift 2 ;;
     --task)            [ "$sub" = keys ] || die 2 "unknown flag '$1' for '$sub'"; need_val "$@"; task="$2"; shift 2 ;;
     *) die 2 "unknown flag '$1' for '$sub'" ;;
   esac
@@ -351,6 +367,12 @@ log="$goal_dir/orchestration-log.md"
 case "$sub" in
   spawn)
     require --agent "$agent"; require --phase "$phase"
+    case "$budget_tokens" in
+      *[!0-9]*) die 2 "invalid --budget-tokens value '$budget_tokens'" ;;
+    esac
+    case "$context_cap" in
+      *[!0-9]*) die 2 "invalid --context-cap value '$context_cap'" ;;
+    esac
     require --model-requested "$model_requested"; require --context "$context"
     base="${context##*/}"
     case "$base" in
@@ -366,6 +388,28 @@ case "$sub" in
     chars="$(file_bytes "$ctx_path")"
     ensure_log "$log" "$goal"
     heading="### $(timestamp) — SPAWN $agent ($phase) [#$nn]"
+    # Context-contract checks (never block; stderr only). The budget line is the 7th line of
+    # the block, so the five-line grep -A5 windows of the readers stay unchanged.
+    miss=""
+    grep -qx '## Budget' "$ctx_path" || miss="## Budget"
+    if ! grep -qx '## Context contract' "$ctx_path"; then
+      if [ -n "$miss" ]; then miss="$miss and ## Context contract"; else miss="## Context contract"; fi
+    fi
+    over_cap="n/a"
+    if [ -n "$context_cap" ]; then
+      if [ "$chars" -gt "$((10#$context_cap))" ]; then over_cap="yes"; else over_cap="no"; fi
+    fi
+    budget_entry=""
+    if [ -n "$budget_tokens" ] || [ -n "$context_cap" ]; then
+      case "$miss" in
+        "")                              contract_disp="present" ;;
+        "## Budget")                     contract_disp="missing-budget" ;;
+        "## Context contract")           contract_disp="missing-contract" ;;
+        *)                               contract_disp="missing-both" ;;
+      esac
+      budget_entry="- budget: budget_tokens: ${budget_tokens:-n/a} · context_cap: ${context_cap:-n/a} · over_cap: $over_cap · contract: $contract_disp
+"
+    fi
     append "$log" "
 $heading
 - agent: $agent · model requested: $model_requested
@@ -373,7 +417,9 @@ $heading
 - writes claim: ${writes:-none}
 - expected output: ${expect:-—}
 - context: $context · context_chars: $chars
-"
+$budget_entry"
+    [ -z "$miss" ] || printf 'log-spawn: CONTRACT-MISSING %s in %s\n' "$miss" "$context" >&2
+    [ "$over_cap" != yes ] || printf 'log-spawn: CONTEXT-OVER-CAP %s/%s in %s\n' "$chars" "$context_cap" "$context" >&2
     printf '%s\n' "$heading"
     ;;
   outcome)
@@ -428,6 +474,19 @@ $heading
       running_work="$prev_work"
     fi
     line="- OUTCOME [#$nn]: $verdict · model reported: $model_reported · model_check: $model_check · report: $report · report_chars: $rep_chars · io_est_tokens: $io_est · work_read_chars: $work_read_disp · work_est_tokens: $work_est_disp · running io: $running_io · running work: $running_work"
+    budget_line="$(grep -A6 "^### .* — SPAWN .* \[#$nn\]\$" "$log" | grep -m1 '^- budget: ')"
+    ob_re='budget_tokens: ([0-9]+) '
+    if [[ "$budget_line" =~ $ob_re ]]; then
+      ob_val="${BASH_REMATCH[1]}"
+      if [ "$work_est_disp" = "n/a" ]; then
+        over_budget="n/a"
+      elif [ "$work_est_disp" -gt "$((10#$ob_val))" ]; then
+        over_budget="yes"
+      else
+        over_budget="no"
+      fi
+      line="$line · over_budget: $over_budget"
+    fi
     if [ -n "$note" ]; then
       append "$log" "$line
   $note

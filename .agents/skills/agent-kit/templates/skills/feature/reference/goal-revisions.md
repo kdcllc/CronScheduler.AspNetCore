@@ -7,6 +7,8 @@ After **NEEDS REVISION**, revise flagged items and re-evaluate (max 3 attempts).
 **Attempts 1→2:** Resume the same `evaluator` with a delta that quotes **verbatim** every
 passage newly written or changed in the revision (label each *newly written — review
 adversarially*), not only a list of fixes. The evaluator reviews those quoted passages first.
+The delta and the attempt-3 fresh package both carry `## Budget` and `## Context contract`
+(see the `dispatch-budget` skill).
 
 **Attempt 3:** Fresh `evaluator` spawn pinned to `{{MODEL_FRONTIER_ALT_FAMILY}}`, full goal
 evaluation (not a delta). Attach as a review-first appendix the attempt-2 quoted passages plus every passage newly written or changed since attempt 2, quoted verbatim.
@@ -47,7 +49,7 @@ Mandatory before re-evaluation. Write results to `_memory/work/goals/<goal>/xref
 3. Confirm each id exists as a task file. Hits that are artifact names under `spawns/` or
    `evidence/` are listed as non-task and resolved.
 4. Confirm every `reads`/`writes` path exists or is created by some task's `writes`.
-5. Confirm every `changes` row in `goal.md` `## Consumers` names a task that still exists after the renumbering.
+5. Confirm every `changes` row in `goal.md` `## Consumers` whose evidence names `task NN` names a task that still exists after the renumbering; a row whose evidence is exactly `Phase 6` names no task and is skipped here (it stays valid only when the goal's `phases:` block sets `align_docs: true`).
 
 Report a TN/TP demonstration of the regex on a scratch sample (id list with a date
 fragment and a bad id) when auditing.

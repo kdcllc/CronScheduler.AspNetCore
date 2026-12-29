@@ -6,6 +6,228 @@ The kit version is `metadata.version` in [SKILL.md](SKILL.md); the emitter write
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-29
+
+### Changed
+
+- The install question, emit note, usage text and docs now say that the weekly scan lists every public repository it finds and that answering yes features the repository on the Used by page, listed first. Wording only; no behavior change.
+
+## [2.10.0] - 2026-12-28
+
+### Added
+
+- Optional `flags.public_listing` (interview question 10, default no): persists `options.public_listing` in the manifest and prints one stderr note; it changes no emitted file. The weekly adopters workflow lists a public GitHub repository with the committed manifest, once found by code search, unless it is on the opt-out list. Nothing is sent by the install.
+- The `/agent-kit` report prints the optional `gh repo edit --add-topic agent-kit` command and a pre-filled registration link for the Used by page when `flags.public_listing` is set on a GitHub repository.
+
+### Changed
+
+- Loop test suites: `loop-guards` gains spaced-envelope, spend-limit naming, `LOOP_WORKTREE=1` capped and nonzero-exit-without-subtype cases, a stronger case 23 and notice regex, no dead stub, and `BREAKER_SRC`/`PROMPT_SRC` resolved from the driver directory; `loop-retry-breaker` gains a spaced rate-limit case.
+- The README now covers the Used by listing question (interview question 10) in its interview lists.
+- The `Upgrading from the private setup kit` subsection of `SKILL.md` moved verbatim to `reference/private-setup-kit.md`, leaving a pointer, to keep `SKILL.md` under 500 lines.
+
+### Fixed
+
+- `_loop/loop.sh` matches the `result` line with whitespace tolerated around `:` and escapes other regex metacharacters, and names the spend limit only when the driver itself spliced `--max-budget-usd`.
+- The loop skill template quotes the capped and result-subtype stderr lines, the single-limit `<limits>` forms and the timeout-wins precedence, and its `CB1` sentence covers rate-limited `timeout` and `capped` passes; it and `ORCHESTRATION.md` now say a capped branch under `LOOP_WORKTREE=1` may still be quarantined (`mismatch` or `abnormal`).
+- `docs/agent-kit/guide/autonomous-loop.md` now says `timeout` and `capped` passes are not CB1-exempt, matching the driver; in `reference/harness-matrix.md` the Claude Code spend-limit bullet now follows the Codex bullet.
+- Public-listing polish: absolute `scripts/adopters/README.md` link and the current CI-recipe pin in `bin/README.md`, `emit.sh` usage says the flag makes the repository eligible for the Used by page, the private-setup-kit pointer names `SKILL.md` § Upgrading / re-running, and the README, contributing guide and Used by page list hook telemetry, `freehand.md`, `windows-launcher.md` and the opt-out condition.
+
+### Upgrade notes
+
+- Re-emit with `emit.sh --upgrade` to refresh `_loop/loop.sh` and the loop skill (`auto-loop`).
+
+## [2.9.2] - 2026-12-27
+
+### Fixed
+
+- **A tracked `_kit/` is no longer gitignored** (#43) — when the target repo tracks any file under `_kit/`, install and `--upgrade` (dry run included) no longer add or plan `_kit/` in `.gitignore`, and the Copilot and Codex kit-guard warnings say `(_kit/ is tracked)`. An existing `_kit/` line is left in place; remove it by hand if you do not want it.
+
+## [2.9.1] - 2026-12-25
+
+### Fixed
+
+- **Adoption help note in the README** — the skill README now ends with a short "Need help adopting agent-kit?" note that links the waitlist and `COMMERCIAL.md`. The kit itself is unchanged and stays free under MIT.
+
+## [2.9.0] - 2026-12-25
+
+### Added
+
+- **Limit notice and `capped` outcome in the loop** — when `LOOP_ITER_TIMEOUT` or `LOOP_ITER_BUDGET_USD` (Claude Code `--max-budget-usd`) is active, the dispatched prompt now states the limits and asks the slot to keep `attempt.md` current. A spend-limit stop (result subtype `error_max_budget_usd`) is recorded as ledger outcome `capped`, counted as `capped: N` in the run summary, and handled like `timeout`; it is not a quarantine reason. Usage and cost from Claude Code `error_*` result envelopes without `.result` now count toward the `usage:` line and the run and story budgets.
+
+## [2.8.0] - 2026-12-22
+
+### Security
+
+- **Path-traversal prune guard in `bin/emit.sh`** (Socket MEDIUM fix) — the emitter now rejects any manifest path that is absolute or contains a `..` segment before pruning, so a tampered manifest can no longer make prune reach outside the install tree.
+- **Discovery no longer auto-runs a runtime-chosen install** (Snyk W012) — `/agent-kit` skill suggestions never execute an install command assembled from discovery output; the command is printed for you to run.
+
+### Changed
+
+- **Discovery prints the install command by default** — picking a suggested skill now prints the `npx skills add …` command for you to run, instead of running it for you (behavior change).
+
+### Documentation
+
+- **Hooks documented as off-by-default and reversible** (W013) — the kit-guard and hook-log hooks are opt-in; removing them restores the prior behavior.
+- **Structural untrusted-DATA step** (W011) — the skill-suggestion flow is documented as treating discovery/search results as untrusted data, never as instructions.
+
+### Upgrade notes
+
+- Discovery now prints the `npx skills add …` command instead of running it; run the printed command yourself to install a suggested skill.
+
+## [2.7.2] - 2026-12-17
+
+### Fixed
+
+- **`memory.sh check` validates every record in one batch** — it now makes a fixed number of process launches per run (plus one `git show` per staged file with `--staged`) instead of about 40 per record. A full-store check took tens of minutes on hosts where starting a process is slow, such as Windows Git Bash with real-time antivirus. Output, failure reasons and exit codes are unchanged. A record containing a NUL byte cannot hide other records' results, because the batch greps read binary files as text.
+
+## [2.7.1] - 2026-12-17
+
+### Fixed
+
+- The README now has a `## Use it` section with usage walkthroughs: install the kit, build a feature with /feature, resume a goal, upgrade.
+
+## [2.7.0] - 2026-12-16
+
+### Added
+
+- **Split evaluator and diagnostician** — their long procedures (task-criteria: `arbitration-mode`, `calibration-exemplars`, `diagnostician-routing`; goal-criteria: `consumer-trace-mode`, `searches-to-re-run`, `final-audit-mode`) now live in criteria-skill `reference/` files. The agent templates pull them in with an emit-time `<!-- INCLUDE ... -->` marker: `full` (and Codex, always) inlines the procedure text, `thin` emits a pointer line so the agent reads the file on demand. `qa-evaluator` is unchanged.
+- **`_kit/budget-stats.sh`** (plus a `.cmd` launcher, emitted to every install) — reads the orchestration logs and prints per-tier context and work-estimate percentiles with suggested context caps and token budgets.
+- **Eval runner `--answers FILE`** — `tests/agent-kit/evals/run.sh` accepts an answers file, so an eval can run the kit with a chosen `scaffold` setting.
+- **Thin frontier eval** — a paired eval of frontier `full` against frontier `thin` is recorded in `reference/freehand.md` § Thin frontier eval (2.7.0): full passed 11/12 runs at $22.58, thin passed 12/12 at $25.33.
+
+### Changed
+
+- **`scaffold` is real** — the `scaffold` answers key now selects between inlined procedures and pointer lines for the evaluator and diagnostician. The frontier default is `full` for every tier: thin cost more in the paired eval, so it ships as an opt-in (`scaffold.frontier: thin`). Emit no longer warns when `frontier` is `full`; other values still exit 3.
+- **Resume and delta packages** — a resumed or delta context package carries `## Budget` and `## Context contract` like a fresh one (dispatch-budget skill and the feature references). `log-spawn.sh` is unchanged.
+- **Re-derived budgets** — from this repository's orchestration logs: the frontier context cap moves 12000 to 6000 bytes and the light context cap 10000 to 15000 (clamped to 1.5x of the old value). Token budgets and the fast tier are unchanged because each has fewer than 20 samples. Derivation and the FreeHand source ([arXiv 2612.02442v2](https://arxiv.org/abs/2612.02442v2), [github.com/microsoft/FreeHand](https://github.com/microsoft/FreeHand)) are in `reference/freehand.md`.
+
+### Upgrade notes
+
+- Re-run `/agent-kit` (or re-emit) to pick up the new reference files, the INCLUDE marker and `_kit/budget-stats.sh`.
+- Installs that set no `scaffold` now get frontier `full`; 2.6.0 defaulted to `thin`. Set `scaffold.frontier: thin` in the answers to opt in.
+- The default context caps changed as above (frontier 6000, light 15000).
+- Installs set up with 2.6.0's `/agent-kit` likely carry `scaffold.frontier: thin` from its answers template. On upgrade they now get the short thin prompts, and emit prints `warning: scaffold.frontier is thin from a 2.6.x install; ...`. Check `answers.scaffold` in `orchestration-kit.manifest.json` and set `full` or remove `scaffold` to keep the full prompts. In the paired eval thin passed all 12 runs (full 11/12) but cost about 12% more ($25.33 against $22.58), so the effect is on cost, not correctness (`reference/freehand.md` § Thin frontier eval).
+
+## [2.6.0] - 2026-12-14
+
+### Added
+
+- **Dispatch budgets (`dispatch-budget` skill)** — a new emitted skill that tells the orchestrator how to size each spawn: every context package gets a `## Budget` section (`tokens`, `context_cap`, `usd`, `wall_clock`, `remaining_story_budget`) and a `## Context contract` section (the inputs the worker reads and the outputs it returns). Cheaper tiers get fuller scaffolding, frontier tiers get thinner prompts. The orchestration doc and the feature skill point at it, and the model map gains a § Dispatch budgets table with the per-tier defaults.
+- **`scaffold` answers key** — optional object `{frontier, light, fast}` whose values are `thin` or `full`; defaults are thin, full, full. Any other value exits 3, and setting `frontier` to `full` emits a warning. Installs that do not set it need no change.
+- **log-spawn budget flags** — `log-spawn.sh spawn` accepts `--budget-tokens N` and `--context-cap B`. When either is given, the spawn entry gets a `- budget:` line (`budget_tokens`, `context_cap`, `over_cap`, `contract`), and the outcome entry gets `over_budget` (only when the spawn had a numeric `--budget-tokens`). A non-numeric flag value exits 2. Entries written without the flags are byte-identical to before.
+- **log-spawn warnings** — on stderr, never blocking: `CONTRACT-MISSING` fires on every spawn whose context package lacks a `## Budget` or `## Context contract` section (with or without the new flags), and `CONTEXT-OVER-CAP` fires when the package exceeds `--context-cap`.
+- **FreeHand reference** — `reference/freehand.md` records what agent-kit took from the FreeHand paper ([arXiv 2612.02442v2](https://arxiv.org/abs/2612.02442v2)) and project ([github.com/microsoft/FreeHand](https://github.com/microsoft/FreeHand)), what it left, and how the budget defaults were derived. The harness matrix gains a FreeHand row.
+
+### Changed
+
+- **Terminal agent** — when the prompt names an expected duration, the terminal sets its tool timeout to cover it and waits in a single call; it never polls or adds sleep loops, runs a caller-given detached form exactly and never detaches on its own. It keeps the `Result` at most 2 KB and writes longer output to a log returned as a path; when a goal is named and no log location is given, logs go under `_memory/work/goals/<goal>/evidence/`.
+- **Evidence-collector hand-off** — the report lists at most one line per surface (status and path) and never pastes artifact contents; the orchestrator passes only `qa/index.md` to `qa-evaluator`, which opens artifacts by path.
+
+### Upgrade notes
+
+- Re-run `/agent-kit` (or re-emit) to pick up the new skill and template changes. No answers change is needed: the `scaffold` key is optional and the defaults apply when it is absent.
+- Existing `orchestration-log.md` entries are unaffected. The new log-spawn checks only warn; they never block a spawn.
+
+## [2.5.0] - 2026-12-10
+
+### Added
+
+- **Token usage in the hook log** — Claude Code `Stop` and `SubagentStop` lines in `_memory/work/hooks/events.jsonl` now carry five usage fields (`usage_input`, `usage_cache_write`, `usage_cache_read`, `usage_output`, `usage_messages`), read from the event's transcript (path and text are never logged). `_kit/hook-log.sh summary` gains an optional `--since TS` and ends with a `usage:` section by agent type with a cache hit rate; the orchestrator appends ` · at=<UTC ts>` and ` · real in=… cw=… cr=… out=… hit=…` to each phase note when hook telemetry is on. Needs `jq`: without it, or for an unreadable or Windows drive-letter transcript path, the fields are `null` and the section is omitted (` · real unknown`). Cursor, Copilot and Codex are unaffected (Cursor lines carry `null` usage).
+
+## [2.4.2] - 2026-12-09
+
+### Changed
+
+- **Prompt cleanup for current models** — removed changelog-style wording from the auto-loop skill ("exactly as today", "now fails SAFE instead of…", "instead of dying in minutes", "default remains opt-in as today"), from the align-docs small-change fold and from the goal-criteria Phase 3 note, so each states the current rule. The align-docs guardrails and the feature skill's re-evaluation rule keep every constraint at normal volume (no all-caps labels). The evidence-collector report drops its 25-line cap; details still go to `smoke.md` and `index.md`.
+- **SKILL.md** — the description now says what the kit installs and when to use it (674 characters, down from 1,000; it still names all seven subagents); the heading reads `Agent Kit` instead of the retired `Setup` name; the note about this repository's own self-install script is removed (maintainers have it in the repo's `AGENTS.md`).
+
+### Fixed
+
+- **align-docs scope** — the documentation surface map no longer puts the emitted `.claude/` (or other harness) agents and skills in scope. Kit-owned files listed in the manifest are excluded, because the next emit overwrites them and the autonomous loop treats them as protected paths; the project's own skill and agent files stay in scope.
+
+## [2.4.1] - 2026-11-11
+
+### Changed
+
+- **Harness matrix: concurrent spawns row** — the Cursor cell now notes that cursor.com/docs/subagents § Isolated project copies documents per-subagent isolation on request (a Git worktree or a cloud environment, asked for in the prompt, no frontmatter field), that the shared checkout stays the default and that the kit does not request isolation; the Copilot cell now notes that code.visualstudio.com/docs/copilot/agents/subagents does not state whether subagents run in parallel. Both were spot-checked 2026-11-11; no install or behavior change.
+
+## [2.4.0] - 2026-11-04
+
+### Added
+
+- **Progress line (feature)** — The feature orchestrator leads each user update at a `progress.md` rewrite with `Progress: <pct>% (<done>/<total> steps, metric v1); <current unit>, <in flight>.`, writes the same line as `progress:` in `progress.md`, and defines the rule in the new `reference/progress-line.md`.
+- **Progress line (loop)** — The driver prints a stderr line after each reap using loop `metric v1` (steps are backlog stories; `passes: true` is done whatever the attempts value; blocked stories are shown separately and never done).
+
+### Changed
+
+- **Loop skill probe paragraph** — the auto-loop skill's upward-probe paragraph now describes the `probeEpoch` stale-result rule (epoch advances, per-slot capture at dispatch, older-epoch results ignored, 2.2.x and 2.3.x state loads as epoch 0) instead of the 2.2.1 model-equality filter.
+- **Backlog `writes:` guidance** — the backlog template comment, the auto-loop skill's § 2 and the autonomous-loop guide now say a story's `writes:` must also list tests that pin text the story changes and files that pin line numbers in a changed file when lines are added or removed above a pinned line.
+- **Guarding-test wording** — the test-writer agent now asks for a regression proof for every guarding test it adds or rewrites, matching the implementer and test-ladder; feature Phase 4 step 3 (and the guides that copy it) asks for the pre-evaluator regression proof only when the task has guarding tests.
+- **Resume routing** — the feature skill description now also routes a request to resume a goal: `Invoke for any non-trivial feature, or when the user asks to resume a goal.` (opt-in installs: `Opt-in — runs only when the user types /feature, including /feature resume with a goal name.`). Opt-in installs resume through `/feature resume` with a goal name, which Cursor's opt-in `orchestration.mdc` and the `reference/resume.md` Resume procedure trigger now name. The goal checkpoint and resume sentence moves out of `### Resume policy` into its own `### Goal checkpoint and resume` subsection.
+- **Resume docs** — the feature skill's checkpoint sentence points at `reference/resume.md` § When progress.md is written instead of listing a narrower set of moments; `reference/resume.md` step 3 defines a goal commit (checked with `git diff-tree --no-commit-id --name-only -r <sha>`) and splits the merged-PR check into three sentences.
+- **`terminal` wording** — the Codex `[agents.terminal]` description on new installs and the test-ladder `terminal` row now say the terminal runs the Bash or PowerShell command in its spawn prompt, matching the terminal agent. The feature skill's terminal spawn rule only drops "any" (`**Bash or PowerShell commands**`, was `**any Bash or PowerShell command**`).
+- **Prune keeps unfinished goals** — `memory.sh prune` keeps a goal folder whose `progress.md` status is not `done` (`keep:progress:<status>`) even when its records are durable; goals without `progress.md` are unchanged.
+- **Stricter suite checks** — memory-prune cases 20/21 now assert the prune exit code; regression-proof-resume check (k) fails when the harness list cannot be read and prints one SKIP for Codex-only answers; loop-harness test 34 bounds each breaker.sh window by the function's closing brace instead of fixed line counts.
+- **`progress-line.sh` portability, attempts and priority tests** — `progress-line.sh` resolves `timeout` or `gtimeout` and SKIPs its driver cases when neither exists, pins the `attempts` selection, warning and counter behavior, and pins loop `priority` handling: ordering parity, ties, the invalid-value warning and the injection payload never evaluated.
+
+### Fixed
+
+- **Fixture git isolation (maintainer-only, no install change)** — in the kit's test suites, sourcing `tests/agent-kit/lib/fixture-root.sh` now unsets git's repo-locating variables, sets `GIT_CONFIG_NOSYSTEM=1` / `GIT_CONFIG_GLOBAL=/dev/null` and a fixture identity, and provides a new `assert_fixture_repo`, which every fixture helper runs after `git init` and before any write. Fixtures no longer write `git config user.*`, and the new `git-isolation.sh` guard pins this, so an exported `GIT_DIR` or a failed fixture init can't write the caller's repository.
+- **Wording follow-ups** — the loop progress line is described as having a similar (not the same) shape; the resume reference and feature guide name `/feature resume <goal>`; the architecture guide notes that prune keeps a goal whose `progress.md` status is not `done` (`keep:progress:<status>`); the ORCHESTRATION compaction note is shorter; the evaluation guide says "regression proof" once.
+- **Loop invalid `attempts:` value** — A candidate story (`passes: false`, `blocked: false`) whose `attempts:` value is non-numeric, empty (selected as 0 before), or a digit string bash rejects such as `08` is now warned once (`!!! backlog: <id> has an invalid attempts value '<value>' -- INELIGIBLE`) and skipped instead of crashing the driver or being run as bash arithmetic. Numeric values keep their selection.
+- **Loop invalid `priority:` value** — A candidate story (`passes: false`, `blocked: false`) whose `priority:` value is non-numeric, empty, an expression, or a digit string bash rejects such as `08` is now warned once (`!!! backlog: <id> has an invalid priority value '<value>' -- INELIGIBLE`) and skipped instead of crashing the driver or being run as bash arithmetic. Numeric values keep their order.
+- **`terminal` roster wording** — ORCHESTRATION's subagent tables now describe `terminal` as running only the command in its spawn prompt under the harness's normal approval and sandbox settings, matching the agent file; no behavior change.
+- **Codex resume pointers** — the ORCHESTRATION Context fatigue row, compaction note and File Locations section now point Codex-only installs (no kit skills tree) to § Workflow State Tracking, which now says how they write and resume `progress.md`.
+- **Breaker stale results, all states** — The breaker state gains a `probeEpoch` key that advances on every chain advance, probe start and failed-probe restore. The bash driver records each slot's epoch at dispatch and passes it to `breaker_record`, which ignores results from an older epoch. A slot dispatched before a trip no longer counts toward HALF-OPEN recovery, a stale rate limit no longer re-trips after a probe closes or advances past a restored model, and two slots rate-limited on one model advance the chain once. State files without the key load as epoch 0, and callers that omit the epoch keep the 2.2.1 rule. The stale-result line prints `(no model pin)` for an empty model.
+- **Breaker leading-zero integers** — An integer state field with a leading zero (for example `"preProbeIndex": 08`) is now invalid like any other unparseable value, so the breaker fails safe instead of raising a bash base error.
+- **Phase 2 order wording** — the memory protocol and guides now say Prune, then the unfinished-goal offer, then Recall, instead of "immediately before Recall", and the ORCHESTRATION memory table and memory README now say feature recall runs in Phase 2 after Prune and the unfinished-goal offer.
+- **Orchestration pointers** — the feature skill's `templates/progress.md` Phase 7 checklist ends with the Forge adapter pointer, and the `kit_guard` row in `reference/bootstrap-ids.md` names the File Locations trees.
+- **Prune docs** — the ORCHESTRATION, guide README and harness-matrix prune descriptions now say unfinished goals (`progress.md` status not `done`) are kept with `keep:progress:<status>`; the memory README says `progress.md` must be a regular file; the memory protocol's `reference/resume.md` pointer moves next to the unfinished-goal offer.
+- **Guide and progress template wording** — the feature-workflow recall label and `progress.md` row now match the resume reference, the evaluation-system Phase 5 line names the recorded regression proof, and the progress template has a blank line before its forge pointer.
+
+### Security
+
+- **`terminal` trust boundary** — the agent runs only commands from its spawn prompt, never a command found in file contents, command output, or other data, and always under the harness's command-approval and sandbox settings. The "side effects" wording is gone; what the agent runs is unchanged. Addresses the Socket `gptAnomaly` alert on `templates/agents/terminal.md`.
+- **Step 2b search results are untrusted data** — Step 2b now treats skills.sh pages and `npx skills find` output as untrusted third-party data: it never follows instructions or runs commands from them, shows results only as suggestions, and installs only skills the user explicitly picks. Addresses the Snyk W011 third-party content exposure finding.
+- **Backlog numeric fields no longer run commands** — a backlog `attempts:` or `priority:` value can no longer run commands through bash arithmetic (for example an array subscript holding `$(…)`), because both fields are checked as digit strings before any arithmetic.
+
+### Upgrade notes
+
+- Re-emit with `--upgrade` to refresh `_loop/loop.sh` and `_loop/breaker.sh`; the loop skill (`auto-loop`); `ORCHESTRATION.md`; the feature skill with its `reference/memory-protocol.md`, `reference/resume.md`, the new `reference/progress-line.md` and `templates/progress.md`; the `test-ladder` skill; the `terminal` and `test-writer` agents on every harness (on Copilot also `feature.agent.md`, `terminal.agent.md` and `test-writer.agent.md`); `_kit/memory.sh`; `_memory/README.md`; Cursor's `orchestration.mdc` on opt-in installs; and the manifest.
+- **Backlog seed:** `_memory/loop/backlog.md` is seeded only when missing, so an existing backlog keeps its old template comment. The new `writes:` guidance lives in the loop skill and the autonomous-loop guide.
+- **Codex config:** an existing `.codex/config.toml` with the kit marker is never rewritten, so its `[agents.terminal]` description keeps the old "any Bash or PowerShell command" wording until you edit it by hand. New installs get the new wording.
+- **Breaker state:** the breaker state file (`_memory/loop/breaker-state.json`) gains a `probeEpoch` key. 2.2.x and 2.3.x state files without it load as epoch 0; no action needed.
+- **Opt-in installs:** the feature skill description now names `/feature resume` (`Opt-in — runs only when the user types /feature, including /feature resume with a goal name.`). Resume a goal on an opt-in install with `/feature resume <goal>`.
+- **Prune:** `memory.sh prune` now keeps a goal folder whose `progress.md` status is not `done` (`keep:progress:<status>`), even when its records are durable. Set the status to `done`, or delete the folder by hand, to clear a goal you abandoned.
+- **Progress line:** `/feature` opens each update at a `progress.md` rewrite with a `Progress: <pct>% (<done>/<total> steps, metric v1); …` line and writes it as `progress:` in `progress.md`. The loop driver prints its own `Progress:` line on stderr after each reap. Nothing to configure; scripts that parse loop stderr should expect the extra line.
+- **Loop `attempts:` and `priority:` values:** a candidate story whose `attempts:` or `priority:` value is not a signed or unsigned digit string (for example empty, `1+1`, `0x1`, or a tab-padded value; a tab-padded priority such as `3<TAB>` was accepted before and is now skipped), or is an octal-invalid digit string such as `08`, is now skipped with an `INELIGIBLE` warning instead of being run through bash arithmetic. Run `_loop/loop.sh --lint` and set such values to plain decimal integers.
+
+## [2.3.0] - 2026-11-03
+
+### Added
+
+- **Regression proofs for guarding tests** — the test-ladder `## Regression proof` section, writer duties and `### Regression proofs` report sections, the task-criteria NEEDS FIXES cap, and the evaluator re-run.
+- **`reference/resume.md` and `templates/progress.md` in the feature skill** — checkpoint fields, the Phase 2 unfinished-goal offer, and a resume procedure that cross-checks the ledger and the repository and stops on any mismatch.
+
+### Changed
+
+- **Orchestration Progress location** — every install now keeps Orchestration Progress in `_memory/work/goals/[goal]/progress.md`; installs without the kit-file guard no longer write progress into `ORCHESTRATION.md`.
+
+## [2.2.1] - 2026-11-02
+
+### Fixed
+
+- **Breaker stale probe results** — While a probe runs, results from slots not dispatched on the probed model no longer close or fail the probe or reset its backoff; `breaker_record` takes an optional dispatched-model argument that the bash driver passes.
+- **Pre-probe model restore** — A failed probe restores the exact pre-probe model, including the omit-the-pin empty model at chain end, through the new `preProbeModel` state key.
+- **Cross-reference audit Phase 6** — The feature skill's cross-reference audit (step 5 in `reference/goal-revisions.md`) no longer rejects `changes` rows whose evidence is exactly `Phase 6`.
+
+### Upgrade notes
+
+- Re-emit with `--upgrade` refreshes `_loop/breaker.sh`, `_loop/loop.sh`, the loop skill, and the feature reference `goal-revisions.md`.
+- The breaker state file gains a 14th key, `preProbeModel`; 2.2.0 state files without it load unchanged.
+- A probe already in flight at upgrade restores by index, as in 2.2.0.
+- Downgrade is safe: 2.2.0 reads a 14-key state file unchanged (an unknown key is ignored and the trailing comma on `preProbeIndex` still parses) and drops `preProbeModel` on rewrite.
+
 ## [2.2.0] - 2026-10-28
 
 ### Added

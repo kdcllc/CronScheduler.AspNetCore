@@ -7,6 +7,7 @@ file as **raw bytes** (never through template reads that strip `\r`) to:
 - `_kit/memory.cmd`
 - `_kit/log-spawn.cmd`
 - `_kit/trace-lint.cmd`
+- `_kit/budget-stats.cmd`
 - `_kit/kit-guard.cmd` (`flags.kit_guard` installs only)
 - `_kit/hook-log.cmd` (`flags.hook_telemetry` installs only)
 - `_loop/loop.cmd` (loop-enabled installs only)
@@ -87,6 +88,12 @@ agent-kit: Git Bash not found - install Git for Windows from https://git-scm.com
   equivalent). Do not read them through `read_file_raw_into` or other CR-stripping paths.
 - Loop-enabled emits also copy `templates/tools/bash-launcher.cmd` to `_loop/loop.cmd` beside
   `_loop/loop.sh` (same byte-preserving rules as the other launchers).
+
+## Hook telemetry on Windows: usage fields
+
+Under Git Bash on Windows the hook-log usage fields are `null`: Claude Code gives drive-letter
+transcript paths (`C:\...`), which the usage read rejects (it accepts only paths starting
+with `/`). The rest of the log line is written as usual.
 
 ## Loop on Windows: known limitations
 

@@ -109,8 +109,8 @@ criterion without a stated verification method is NEEDS REVISION.
 
 **Plan amendments (Phase 3 gate).** Material amendments re-run pre-flight and the full Phase 3 evaluation with a fresh evaluator and reset the cycle count; additive amendments and criterion corrections run pre-flight checks 1, 2 and 5 on the changed tasks, then a targeted evaluation. After any renumbering the evaluator checks `xref-audit.md` exists and reports zero unresolved references. See `reference/goal-revisions.md` in the feature skill.
 
-This is where the former Phase 4 contract gate's rigor now lives — validated once at
-Phase 3 for all tasks before any implementation dispatch.
+These gates are checked once, at Phase 3, for all tasks before any implementation
+dispatch; Phase 4 does not re-check them.
 
 ### Evaluation depth (`eval_depth`)
 

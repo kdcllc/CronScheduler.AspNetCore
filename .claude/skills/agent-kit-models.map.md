@@ -26,6 +26,16 @@ repeats the light ID).
 
 Reasoning-effort pins (Claude Code `effort:` frontmatter): evaluators (`evaluator`, `qa-evaluator`) `high`, `diagnostician` `xhigh`, `implementer`/`test-writer`/`evidence-collector` `medium`, `terminal` `low`. Never quote the YAML `model:` value — a quoted or unresolvable value silently falls back to the parent model.
 
+## Dispatch budgets
+
+| Tier | scaffold | budget_tokens | context_cap (bytes) |
+|------|----------|---------------|---------------------|
+| `frontier` | full | 40000 | 6000 |
+| `light` | full | 20000 | 15000 |
+| `fast` | full | 4000 | 2000 |
+
+The numbers are provisional defaults derived from logged spawns (method in the agent-kit `reference/freehand.md`). `log-spawn.sh` only warns when a spawn exceeds them; it never blocks. `scaffold` comes from the optional answers key `scaffold: {frontier, light, fast}` (`thin|full`; default full/full/full).
+
 ## Fallback chains
 
 | Tier | Chain (first available wins) |

@@ -74,7 +74,7 @@ context window, and suffers from:
 | **Agentic laziness** (optimism creep) | Desire to "finish" | Declares the job done after partial progress; cuts corners, skips edge cases | Nothing advances without an evaluator PASS against acceptance criteria written at planning time; the `task-criteria` floor fails any completion claim the evidence contradicts (F5) |
 | **Self-preferential bias** (self-review blindness, sunk cost) | Reviewing, or invested in, its own work | Misses obvious issues; reluctant to reject its own output | Evaluators are separate subagents with no stake in the outcome whose scores start low and must be earned; fix cycle 2 rotates to a different model family, and continuation-ladder arbitration uses a different-family frontier model when one is reachable |
 | **Goal drift** | Constraints fade across many turns and compactions | Late work no longer matches the original objective | `goal.md` and the task files hold the objective, constraints, and acceptance criteria on disk; every spawn receives them in its context package, and every fix is re-evaluated against them (Mandatory Re-Evaluate Invariants) |
-| **Context fatigue** | Long conversations exhaust attention | Late tasks get less quality | Fresh context per subagent; the orchestrator recommends compaction or a fresh session once its context window is about 60% full, then resumes from `goal.md` and the orchestration log |
+| **Context fatigue** | Long conversations exhaust attention | Late tasks get less quality | Fresh context per subagent; the orchestrator recommends compaction or a fresh session once its context window is about 60% full, then resumes from `goal.md`, `progress.md` and the orchestration log (feature `reference/resume.md`; Codex-only installs: § Workflow State Tracking) |
 
 ### The Solution: Separation of Concerns
 
@@ -108,7 +108,7 @@ No subagent inherits the fatigue, sunk cost, or drifted assumptions of the sessi
 spawned it. The orchestrator itself is still one long session, which is why its state
 lives in files rather than in the conversation.
 
-Exception for re-checks: the evaluator is resumed with a delta prompt listing the applied fixes (Phase 4/5 deltas list the applied fixes plus every earlier required-fixes list); Phase 3 deltas quote newly written passages and Phase 3 attempt 3 is a fresh spawn per `reference/goal-revisions.md`. The implementer may be resumed for fix cycle 1 only (cycles 2–3
+Exception for re-checks: the evaluator is resumed with a delta prompt listing the applied fixes (Phase 4/5 deltas list the applied fixes plus every earlier required-fixes list); Phase 3 deltas quote newly written passages and Phase 3 attempt 3 is a fresh spawn per `reference/goal-revisions.md`. Delta prompts still carry `## Budget` and `## Context contract`. The implementer may be resumed for fix cycle 1 only (cycles 2–3
 are fresh spawns) except a line-patch-only NEEDS FIXES verdict (every required fix
 tagged `[line-patch]`) resumes the same executor (`implementer`/`test-writer`) in
 apply-verbatim mode on any cycle without model rotation, still counting toward the
@@ -202,6 +202,7 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 | `task-criteria` | Reference | Criteria for task evaluation |
 | `qa-criteria` | Reference | Criteria for user-facing QA evaluation |
 | `test-ladder` | Supporting | New tests → impacted tests mid-cycle; full suites (rung 3) only at cycle end |
+| `dispatch-budget` | Reference | Read before every spawn: tier/scaffold, `## Budget`, `## Context contract` |
 | `align-docs` | Coordinator | Phase 6: evaluator-gated sync of all docs to shipped code (docs-only) |
 | `ship-pr` | Delivery | Phase 7: draft + create the PR/MR on the project's forge, or hand over (approval-gated) |
 <!-- BOOTSTRAP[domain-skill-rows]: append one row per project domain skill (the canonical knowledge base
@@ -211,13 +212,13 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 <!-- IF research -->
 <!-- IF loop -->
 <!-- IF !opt_in -->
-> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, and `auto-loop` set `disable-model-invocation: true` — they load via
 > `/name` or a cited path, not session-start auto-discovery. `feature`,
 > `research`, and `memory-capture` remain auto-invocable.
 <!-- ENDIF !opt_in -->
 <!-- IF opt_in -->
-> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, `auto-loop`, and `feature`, `research` and `memory-capture` too) sets
 > `disable-model-invocation: true` — they load via `/name` or a cited path, never by
 > auto-discovery. The kit is **opt-in**: ordinary work in this repo follows the project's own
@@ -227,13 +228,13 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 <!-- ENDIF loop -->
 <!-- IF !loop -->
 <!-- IF !opt_in -->
-> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > and `ship-pr` set `disable-model-invocation: true` — they load via
 > `/name` or a cited path, not session-start auto-discovery. `feature`,
 > `research`, and `memory-capture` remain auto-invocable.
 <!-- ENDIF !opt_in -->
 <!-- IF opt_in -->
-> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, and `feature`, `research` and `memory-capture` too) sets
 > `disable-model-invocation: true` — they load via `/name` or a cited path, never by
 > auto-discovery. The kit is **opt-in**: ordinary work in this repo follows the project's own
@@ -245,13 +246,13 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 <!-- IF !research -->
 <!-- IF loop -->
 <!-- IF !opt_in -->
-> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, and `auto-loop` set `disable-model-invocation: true` — they load via
 > `/name` or a cited path, not session-start auto-discovery. `feature` and
 > `memory-capture` remain auto-invocable.
 <!-- ENDIF !opt_in -->
 <!-- IF opt_in -->
-> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, `auto-loop`, and `feature` and `memory-capture` too) sets
 > `disable-model-invocation: true` — they load via `/name` or a cited path, never by
 > auto-discovery. The kit is **opt-in**: ordinary work in this repo follows the project's own
@@ -261,13 +262,13 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 <!-- ENDIF loop -->
 <!-- IF !loop -->
 <!-- IF !opt_in -->
-> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> `goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > and `ship-pr` set `disable-model-invocation: true` — they load via
 > `/name` or a cited path, not session-start auto-discovery. `feature` and
 > `memory-capture` remain auto-invocable.
 <!-- ENDIF !opt_in -->
 <!-- IF opt_in -->
-> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `align-docs`,
+> Every kit skill (`goal-criteria`, `task-criteria`, `qa-criteria`, `test-ladder`, `dispatch-budget`, `align-docs`,
 > `ship-pr`, and `feature` and `memory-capture` too) sets
 > `disable-model-invocation: true` — they load via `/name` or a cited path, never by
 > auto-discovery. The kit is **opt-in**: ordinary work in this repo follows the project's own
@@ -292,7 +293,7 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 | `evidence-collector` | Evidence-only gatherer | Smoke + optional visual QA index (no verdicts) | light, effort medium |
 | `implementer` | Focused, checklist-driven | Implementation + fixes | light, effort medium |
 | `test-writer` | Coverage-obsessed | Test creation, all external services mocked | light, effort medium |
-| `terminal` | Compact command runner | Any Bash or PowerShell command — returns only the result the caller asked for | fast, effort low |
+| `terminal` | Compact command runner | Runs only the Bash or PowerShell command in its spawn prompt, under the harness's normal approval and sandbox settings — returns only the result the caller asked for | fast, effort low |
 | `diagnostician` | Analytical, diagnosis-only | Root-cause analysis after fix-cycle exhaustion — no code writes | frontier, effort xhigh |
 <!-- ENDIF models_pinned -->
 <!-- IF !models_pinned -->
@@ -303,7 +304,7 @@ At the same moment the orchestrator saves `git rev-parse HEAD` to
 | `evidence-collector` | Evidence-only gatherer | Smoke + optional visual QA index (no verdicts) |
 | `implementer` | Focused, checklist-driven | Implementation + fixes |
 | `test-writer` | Coverage-obsessed | Test creation, all external services mocked |
-| `terminal` | Compact command runner | Any Bash or PowerShell command — returns only the result the caller asked for |
+| `terminal` | Compact command runner | Runs only the Bash or PowerShell command in its spawn prompt, under the harness's normal approval and sandbox settings — returns only the result the caller asked for |
 | `diagnostician` | Analytical, diagnosis-only | Root-cause analysis after fix-cycle exhaustion — no code writes |
 <!-- ENDIF !models_pinned -->
 
@@ -428,7 +429,8 @@ shape, existing patterns to follow, priority.
 
 **Phase 2 — Goal creation (with decision gates).** Before recall, the orchestrator runs
 `_kit/memory.sh prune --apply` once to delete finished `_memory/work/` folders whose records
-are committed and merged (memory protocol, Prune). Create `_memory/work/goals/[name]/` and write
+are committed and merged; a goal whose `progress.md` status is not `done` is kept
+(`keep:progress:<status>`; memory protocol, Prune). Create `_memory/work/goals/[name]/` and write
 `goal.md`. For each task: if multiple viable approaches exist, present them to the
 user and WAIT for the decision; only then create the task file. Each task file carries
 `## Acceptance Criteria` (criterion + verification method each); the Phase 3 evaluator
@@ -472,7 +474,7 @@ member reaches task-evaluation PASS or PASS (with notes).
 - Step 1: Launch implementer (or test-writer for the test task) — the context
   package includes the task file (including its Acceptance Criteria); record the pre-dispatch baseline first (Repository safety item 2)
 - Step 2: Receive completion report
-- Step 3: Launch evaluator
+- Step 3: Launch evaluator — guarding tests need a regression proof (test-ladder § Regression proof) and the evaluator re-runs at least one.
 - Step 4: Handle verdict — PASS or PASS (with notes) → next task (`PASS (with notes)`
   counts as PASS; copy notes into the orchestration log); NEEDS FIXES → fix cycle (model
   rotation) and re-evaluate, 3 max, then read `goal.md`'s `phases.ladder`: `auto` → the
@@ -500,8 +502,8 @@ fixes are made and the orchestrator proceeds without re-verification. A reported
 out-of-fence defect in a completed task's files becomes a corrective task per
 `reference/corrective-tasks.md`. At each task or ready-group boundary, when the harness
 reports the main session past ~60% of its context window, recommend compaction or a fresh
-session to the user (e.g. Claude Code `/compact`; other harnesses: start a new chat and
-resume from `goal.md` and the orchestration log) — never compact automatically; log the
+session to the user (`/compact`, or a new chat to
+resume per the feature skill's `reference/resume.md`, from `progress.md`; Codex-only: § Workflow State Tracking) — never compact automatically; log the
 recommendation via `note`.
 
 **Phase 5 — Final audit (mandatory re-audit loop).** All tasks complete → final
@@ -757,6 +759,8 @@ Every subagent invocation requires a complete context package:
 │  SECTION 4: CONSTRAINTS                                           │
 │  "## Write fence" (the task's `writes` block copied verbatim)     │
 │  "## Model" (requested ID · tier · rotation)                      │
+│  "## Budget" (tokens · context_cap · usd · wall_clock)            │
+│  "## Context contract" (cap · refs · return ≤ 2 KB)               │
 │  "## Rules" or "## Critical Requirements"                         │
 │  - Must do X (e.g. reuse shared core modules)                     │
 │  - Must NOT do Y (e.g. re-implement auth, hit live services)      │
@@ -766,6 +770,17 @@ Every subagent invocation requires a complete context package:
 │  "[Exact structure expected in response]"                         │
 └───────────────────────────────────────────────────────────────────┘
 ```
+
+`## Budget` and `## Context contract` are required in every package. `## Budget` carries `tokens`,
+`context_cap` (bytes), `usd`, `wall_clock` and `remaining_story_budget` (`unknown` / `n/a` if unknown).
+Tiers: frontier (`{{SCAFFOLD_FRONTIER}}`) 40000 tokens / 6000 bytes; light (`{{SCAFFOLD_LIGHT}}`)
+20000 / 15000; fast (`{{SCAFFOLD_FAST}}`) 4000 / 2000; the Claude Code and Cursor model map repeats
+them in `## Dispatch budgets`. `## Context contract`: body ≤ `context_cap`; `path:line-range`
+references with ≤ 40 quoted lines; no pasted logs or whole files; only matching rule files; return
+≤ 2 KB plus paths to full outputs under `_memory/work/goals/<goal>/evidence/`. Frontier roles get a
+full step list by default (thin `## Rules` is the opt-in), as do light and fast roles. Long jobs: name the expected duration;
+detach anything past the tool maximum. Outside Codex, read `{{IDE_DIR}}/skills/dispatch-budget/SKILL.md`
+before each spawn. Checks warn and never block.
 
 ### Orchestration log (spawn ledger)
 
@@ -777,6 +792,18 @@ work_est_tokens totals are "see latest entry" — the script never rewrites a li
 `io_est_tokens` and `work_est_tokens` measure dispatch volume only — they do not count
 cache reads or main-session growth. At every phase boundary, append a `note` in this
 format: `Phase N complete: spawns=K · running io=X · running work=Y · main session=<harness-reported %|unknown>`.
+<!-- IF hook_telemetry -->
+With hook telemetry on, every phase note also ends with ` · at=<UTC ts>`, where the ts comes
+from `date -u +%Y-%m-%dT%H:%M:%SZ` when the note is written. Before writing a note, run
+`_kit/hook-log.sh summary --since <ts>` with the previous phase note's `at=` value (for the
+first phase note: the `at=` of a `Goal created · at=<UTC ts>` note you write when the goal
+folder is created in Phase 2, whose ts is the `date -u` value you captured at the start of
+Phase 1, so Phase 1 alignment and the Phase 2 prune and recall fall inside the first window).
+Append its `total` usage line as ` · real in=<N> cw=<N> cr=<N> out=<N> hit=<P>%` (or `hit=-`
+with no percent sign), copied as the summary prints it. When the summary prints no usage
+section (Cursor, no jq, unreadable or Windows drive-letter transcripts), append ` · real unknown`.
+`main` counts completed turns only, so a long turn's usage lands in the phase where that turn ends.
+<!-- ENDIF hook_telemetry -->
 At Phase 4 task or ready-group boundaries, when the harness shows the main session past
 ~60% of its context window, recommend compaction or a fresh session to the user (never
 compact automatically) and log that recommendation in a `note`.
@@ -793,6 +820,13 @@ Four subcommands (`--help` lists every flag):
   appends `### <ts> — SPAWN A (P) [#NN]` plus bullet lines for agent · model requested,
   why, writes claim, expected output, and `context: <path> · context_chars: <N>` (N =
   measured file bytes).
+  The optional `--budget-tokens N` and
+  `--context-cap B` flags add one `- budget: budget_tokens: N ·
+  context_cap: B · over_cap: <yes|no|n/a> · contract: <present|missing-budget|missing-contract|missing-both>`
+  line after the context line. Stderr warns
+  `CONTRACT-MISSING` on every spawn whose context file
+  lacks a section (flags or not) and `CONTEXT-OVER-CAP` when the file exceeds B; exit stays 0, never a
+  block. Entries without the flags are unchanged.
 - **After return** — `outcome --goal G --spawn NN --report _memory/work/goals/G/spawns/NN-report.md --verdict "V" --model-reported "M" [--note …] [--work-chars C]`
   appends `- OUTCOME [#NN]: V · model reported: M · model_check: <match|MISMATCH|unverified> · report: <path> · report_chars: <R> · io_est_tokens: <T> · work_read_chars: <C|n/a> · work_est_tokens: <W|n/a> · running io: <X> · running work: <Y>`
   where `model_check` compares provider **families** (not exact IDs) for the SPAWN
@@ -805,6 +839,8 @@ Four subcommands (`--help` lists every flag):
   that agent once with the model restated; a second `MISMATCH` on the same verdict →
   escalate (do not accept the verdict). Worker spawns (`implementer`, `test-writer`,
   `evidence-collector`, `terminal`): log and continue. `unverified`: logged only.
+  When the spawn has a numeric budget, the outcome ends with `· over_budget: <yes|no|n/a>`
+  (`work_est_tokens` against N; a warning, never a block).
   `io_est_tokens` T = (`context_chars` + `report_chars`) / 4 — orchestrator I/O proxy
   (chars/4), not the subagent's spend — and `work_est_tokens` W comes from the Footprint
   `files_read` line (W = C/4; `n/a` if missing/malformed — flag to the evaluator;
@@ -830,7 +866,9 @@ respawns are new entries with new NNs, never in-place edits.
 With hook telemetry on, the Claude Code and Cursor stop hooks append one metadata line per
 subagent or agent stop to `_memory/work/hooks/events.jsonl` (gitignored), and
 `_kit/hook-log.sh summary` prints the counts and the error and aborted runs (Windows outside
-Git Bash: `_kit\hook-log.cmd`). It is telemetry only: never a gate, never cited in a verdict,
+Git Bash: `_kit\hook-log.cmd`). Claude Code event lines also carry token usage read from the
+event's transcript (no path or text logged), and the summary ends with a usage section by agent
+type. It is telemetry only: never a gate, never cited in a verdict,
 and not a replacement for the orchestration log. On a fresh clone `_kit/` is missing until
 `emit.sh --upgrade` runs, so no events are logged. The Claude Code hook command is guarded
 (`test -f … || true`) and stays silent; the Cursor command is guarded the same way
@@ -1012,7 +1050,7 @@ flowchart TD
 | Max iterations per run | 10 (argument to the loop driver (`loop.sh`)) |
 | Per-story attempt cap | 3, then blocked + escalation entry |
 | Circuit breaker | per slot: retire after 3 consecutive no-commit reaps or 5 identical failure signatures (run continues); every slot retired stops the run — exit 3 if any signature-retirement, else 2 |
-| Model breaker | CLOSED/OPEN/HALF-OPEN on anchored rate-limit detection; 600s cooldown, 2 successes to close; falls down the loop model chain, omit-pin at chain end; OPEN sleeps instead of hammering; rate-limited passes CB1-exempt; upward probe of chain[0] after a fallback — first delay 1800 s, doubling with 1800 s floor, 14400 s (4 h) cap; success stays on chain[0], failure restores the pre-probe model (shared across slots) |
+| Model breaker | CLOSED/OPEN/HALF-OPEN on anchored rate-limit detection; 600s cooldown, 2 successes to close; falls down the loop model chain, omit-pin at chain end; OPEN sleeps instead of hammering; rate-limited passes CB1-exempt; upward probe of chain[0] after a fallback — first delay 1800 s, doubling with 1800 s floor, 14400 s (4 h) cap; success stays on chain[0], failure restores the pre-probe model exactly, including the empty (omit-pin) model at chain end (shared across slots); stale results ignored — each slot carries the breaker's `probeEpoch` from dispatch, which advances on every chain advance, probe start and failed-probe restore, and a result from an older epoch changes no state |
 | Exit condition | driver-dispatched runs: the driver's own backlog re-scan, gated on zero quarantined branches (exit 0); manual runs: explicit `<promise>COMPLETE</promise>` sentinel — never inferred from prose |
 | Merge gate | evaluator PASS + green ladder rungs 1–2 before any commit; rung 3 per story after that story's Phase 5 audit, before that story's commit |
 | Docs | align-docs (Phase 6) runs per story — doc updates land in the story's commit |
@@ -1020,7 +1058,7 @@ flowchart TD
 | Memory gates | `_memory/loop/LEARNINGS.md` ≥ 15 KB → compact; `_memory/loop/ESCALATIONS.md` ≥ 20 KB → archive resolved entries |
 | Shipping | the loop never pushes; at run end, `ship-pr` (Phase 7) drafts and creates the PR/MR on the project's forge, or hand over, with the user approving the draft |
 | Sandbox | run in a worktree/container with minimal credentials; never skip permission prompts (or disable the CLI's own sandbox) outside a container or VM — a worktree only separates the git tree and is not isolation |
-| Iteration timeout / budgets | opt-in (`LOOP_ITER_TIMEOUT`, `LOOP_RUN_BUDGET_TOKENS`, `LOOP_STORY_BUDGET_TOKENS`, `LOOP_RUN_BUDGET_USD`, `LOOP_STORY_BUDGET_USD`, `LOOP_ITER_BUDGET_USD`); run-budget stop exits 1 when eligible work remains; missing usage/cost data fails open |
+| Iteration timeout / budgets | opt-in (`LOOP_ITER_TIMEOUT`, `LOOP_RUN_BUDGET_TOKENS`, `LOOP_STORY_BUDGET_TOKENS`, `LOOP_RUN_BUDGET_USD`, `LOOP_STORY_BUDGET_USD`, `LOOP_ITER_BUDGET_USD`); run-budget stop exits 1 when eligible work remains; missing usage/cost data fails open; the dispatched prompt states active limits; a Claude Code spend-limit stop (`error_max_budget_usd`) is recorded as `capped`, handled like `timeout` and not a quarantine reason (under `LOOP_WORKTREE=1` its branch may still be quarantined, as with `timeout`: `mismatch` when no ITERATION line was written, `abnormal` on a nonzero exit or a dirty worktree); usage/cost from `error_*` result envelopes counts toward budgets |
 | Tamper check | `LOOP_TAMPER_CHECK` = `warn` (default) \| `fail` (worktree only — requires `LOOP_WORKTREE=1`) \| `off`; optional `LOOP_TEST_PATTERNS`; `fail` quarantines with reason `tamper` |
 
 These guards follow the unattended-run rules in Anthropic's [Building effective agent automations](https://claude.dev/blog/building-effective-agent-automations/).
@@ -1079,17 +1117,17 @@ flowchart TD
 
 | Workflow | Read | Write |
 |----------|------|-------|
-| **Feature** | Once before Phase 2; ids in `goal.md` `## Recalled memory` | After Phase 5 APPROVED + green QC — one `goal-summary` + 0–3 `decision`/`pitfall` via `_kit/memory.*` |
+| **Feature** | Once in Phase 2, after Prune and the unfinished-goal offer; ids in `goal.md` `## Recalled memory` | After Phase 5 APPROVED + green QC — one `goal-summary` + 0–3 `decision`/`pitfall` via `_kit/memory.*` |
 <!-- IF research -->
 | **Research** | Phase 1 → `_memory/work/research/<topic>/recalled-memory.md`; Phase 4 copies ids into the new goal | One `research-ingest` after Phase 2 ingestion review |
 <!-- ENDIF research -->
 <!-- IF loop -->
-| **Loop (manual)** | Feature recall once before Phase 2 in the iteration | Direct `_kit/memory.sh add`; new record paths in the story commit |
-| **Loop (dispatched)** | At `LOOP_WORKTREE=0`: feature recall once before Phase 2 in the slot; at `LOOP_WORKTREE=1`: empty recall (no `_kit/` in slot worktrees) | Proposals in `<outbox>/memory/*.md`; integrator **step 3b** at reap end |
+| **Loop (manual)** | Feature recall once in Phase 2 (after Prune and the unfinished-goal offer) in the iteration | Direct `_kit/memory.sh add`; new record paths in the story commit |
+| **Loop (dispatched)** | At `LOOP_WORKTREE=0`: feature recall once in Phase 2 (after Prune and the unfinished-goal offer) in the slot; at `LOOP_WORKTREE=1`: empty recall (no `_kit/` in slot worktrees) | Proposals in `<outbox>/memory/*.md`; integrator **step 3b** at reap end |
 <!-- ENDIF loop -->
 | **Capture** | Optional recall when distilling a session | `memory-capture` skill: `_kit/memory.sh capture` → scope confirm → distill → `add` → `check`; gitignored `_memory/raw/` |
 | **Back-fill** | Optional recall before a one-time legacy import | `_kit/memory.sh backfill --plan` (no writes), review output, then `--apply`; sources under `_memory/work/goals/`, `_memory/work/research/`, and `_memory/loop/ESCALATIONS.md` plus `_memory/loop/archive/`; closed signals — the kit writes the `ARCHIVED:` note and `_memory/work/research/<topic>/ingested`; a human adds the escalation `resolved:` line — see `_memory/README.md` (`backfill`, **Closed signals**); one-time transcript import via `memory-capture` (runbook: `{{IDE_DIR}}/skills/feature/reference/memory-capture.md`; Codex-only installs: run `capture` per `_memory/README.md` and distill from a Claude Code, Cursor or Copilot session) |
-| **Prune** | — | Feature Phase 2 start, before recall: `_kit/memory.sh prune --apply` deletes `_memory/work/goals/<goal>/` and `_memory/work/research/<topic>/` folders whose archived record ids are all committed in `HEAD` and on the remote default branch when one exists; uncommitted, unmerged or unarchived folders are kept with a reason; preview with `--plan` — see `_memory/README.md` (`prune`) |
+| **Prune** | — | Feature Phase 2 start, before recall: `_kit/memory.sh prune --apply` deletes `_memory/work/goals/<goal>/` and `_memory/work/research/<topic>/` folders whose archived record ids are all committed in `HEAD` and on the remote default branch when one exists; uncommitted, unmerged or unarchived folders are kept with a reason, and so are unfinished goals (`progress.md` status not `done`, `keep:progress:<status>`); preview with `--plan` — see `_memory/README.md` (`prune`) |
 
 Before committing memory records, run `_kit/memory.sh check <paths>`, or
 `check --staged` for everything staged. Exit **3** means the gate failed (secret, hash/id mismatch,
@@ -1134,8 +1172,8 @@ installs have no kit skills tree (no protocol copy on disk).
 ├── skills/
 │   ├── feature/       # Feature coordination
 │   │   ├── SKILL.md
-│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,memory-capture.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
-│   │   └── templates/{goal.md,task.md}
+│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,progress-line.md,memory-capture.md,resume.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
+│   │   └── templates/{goal.md,task.md,progress.md}
 │   │
 │   ├── memory-capture/SKILL.md       # Session transcript distillation
 │   │
@@ -1147,6 +1185,7 @@ installs have no kit skills tree (no protocol copy on disk).
 │   ├── task-criteria/SKILL.md         # Task evaluation criteria
 │   ├── qa-criteria/SKILL.md           # User-facing QA evaluation criteria
 │   ├── test-ladder/SKILL.md    # Rungs 1–2 mid-cycle, rung 3 at cycle end
+│   ├── dispatch-budget/SKILL.md # Tier scaffold, ## Budget and ## Context contract per spawn
 │   ├── align-docs/SKILL.md            # Phase 6: evaluator-gated doc sync
 │   ├── ship-pr/SKILL.md       # Phase 7: approval-gated PR creation
 │   └── auto-loop/SKILL.md             # One autonomous iteration (if loop enabled)
@@ -1155,6 +1194,7 @@ installs have no kit skills tree (no protocol copy on disk).
 
 _memory/loop/backlog.md               # Story backlog for the autonomous loop (if enabled)
 _memory/work/goals/<goal>/orchestration-log.md  # Append-only spawn ledger per goal (written by _kit/log-spawn.*)
+_memory/work/goals/<goal>/progress.md  # Orchestration Progress checkpoint (feature templates/progress.md; resume per reference/resume.md)
 _memory/work/goals/<goal>/spawns/NN-context.md  # Context package sent to spawn #NN (verbatim)
 _memory/work/goals/<goal>/spawns/NN-report.md   # Report returned by spawn #NN (verbatim)
 _memory/loop/breaker-state.json       # Model circuit breaker state (runtime, gitignored)
@@ -1163,6 +1203,7 @@ _memory/loop/attempts/                # Attempt dossiers per story (runtime, git
 _kit/{log-spawn.sh,log-spawn.cmd}  # Single-copy tools: orchestration-log writer + Windows launcher
 _kit/{memory.sh,memory.cmd}  # Single-copy tools: memory store (add / index / search / show / redact / check / rm / capture / backfill / prune)
 _kit/{trace-lint.sh,trace-lint.cmd}  # Single-copy tools: consumer-trace lint + Windows launcher
+_kit/{budget-stats.sh,budget-stats.cmd}  # Single-copy tools: dispatch-budget statistics + Windows launcher
 <!-- IF kit_guard -->
 _kit/{kit-guard.sh,kit-guard.cmd}  # Single-copy tools: kit-file guard (check / hook) + Windows launcher
 <!-- ENDIF kit_guard -->
@@ -1195,8 +1236,8 @@ _loop/{loop.sh,loop.cmd,breaker.sh,PROMPT.md}  # Headless loop driver (if enable
 ├── skills/
 │   ├── feature/       # Feature coordination
 │   │   ├── SKILL.md
-│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,memory-capture.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
-│   │   └── templates/{goal.md,task.md}
+│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,progress-line.md,memory-capture.md,resume.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
+│   │   └── templates/{goal.md,task.md,progress.md}
 │   │
 │   ├── memory-capture/SKILL.md       # Session transcript distillation
 │   │
@@ -1208,17 +1249,20 @@ _loop/{loop.sh,loop.cmd,breaker.sh,PROMPT.md}  # Headless loop driver (if enable
 │   ├── task-criteria/SKILL.md         # Task evaluation criteria
 │   ├── qa-criteria/SKILL.md           # User-facing QA evaluation criteria
 │   ├── test-ladder/SKILL.md    # Rungs 1–2 mid-cycle, rung 3 at cycle end
+│   ├── dispatch-budget/SKILL.md # Tier scaffold, ## Budget and ## Context contract per spawn
 │   ├── align-docs/SKILL.md            # Phase 6: evaluator-gated doc sync
 │   └── ship-pr/SKILL.md       # Phase 7: approval-gated PR creation
 │
 └── ORCHESTRATION.md   # This file
 
 _memory/work/goals/<goal>/orchestration-log.md  # Append-only spawn ledger per goal (written by _kit/log-spawn.*)
+_memory/work/goals/<goal>/progress.md  # Orchestration Progress checkpoint (feature templates/progress.md; resume per reference/resume.md)
 _memory/work/goals/<goal>/spawns/NN-context.md  # Context package sent to spawn #NN (verbatim)
 _memory/work/goals/<goal>/spawns/NN-report.md   # Report returned by spawn #NN (verbatim)
 _kit/{log-spawn.sh,log-spawn.cmd}  # Single-copy tools: orchestration-log writer + Windows launcher
 _kit/{memory.sh,memory.cmd}  # Single-copy tools: memory store (add / index / search / show / redact / check / rm / capture / backfill / prune)
 _kit/{trace-lint.sh,trace-lint.cmd}  # Single-copy tools: consumer-trace lint + Windows launcher
+_kit/{budget-stats.sh,budget-stats.cmd}  # Single-copy tools: dispatch-budget statistics + Windows launcher
 <!-- IF kit_guard -->
 _kit/{kit-guard.sh,kit-guard.cmd}  # Single-copy tools: kit-file guard (check / hook) + Windows launcher
 <!-- ENDIF kit_guard -->
@@ -1251,8 +1295,8 @@ _memory/.index/ · _memory/raw/  # Derived index; capture output, ledgers and dr
 ├── skills/
 │   ├── feature/       # Feature coordination
 │   │   ├── SKILL.md
-│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,memory-capture.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
-│   │   └── templates/{goal.md,task.md}
+│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,progress-line.md,memory-capture.md,resume.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
+│   │   └── templates/{goal.md,task.md,progress.md}
 │   │
 │   ├── memory-capture/SKILL.md       # Session transcript distillation
 │   │
@@ -1260,6 +1304,7 @@ _memory/.index/ · _memory/raw/  # Derived index; capture output, ledgers and dr
 │   ├── task-criteria/SKILL.md         # Task evaluation criteria
 │   ├── qa-criteria/SKILL.md           # User-facing QA evaluation criteria
 │   ├── test-ladder/SKILL.md    # Rungs 1–2 mid-cycle, rung 3 at cycle end
+│   ├── dispatch-budget/SKILL.md # Tier scaffold, ## Budget and ## Context contract per spawn
 │   ├── align-docs/SKILL.md            # Phase 6: evaluator-gated doc sync
 │   ├── ship-pr/SKILL.md       # Phase 7: approval-gated PR creation
 │   └── auto-loop/SKILL.md             # One autonomous iteration (if loop enabled)
@@ -1268,6 +1313,7 @@ _memory/.index/ · _memory/raw/  # Derived index; capture output, ledgers and dr
 
 _memory/loop/backlog.md               # Story backlog for the autonomous loop (if enabled)
 _memory/work/goals/<goal>/orchestration-log.md  # Append-only spawn ledger per goal (written by _kit/log-spawn.*)
+_memory/work/goals/<goal>/progress.md  # Orchestration Progress checkpoint (feature templates/progress.md; resume per reference/resume.md)
 _memory/work/goals/<goal>/spawns/NN-context.md  # Context package sent to spawn #NN (verbatim)
 _memory/work/goals/<goal>/spawns/NN-report.md   # Report returned by spawn #NN (verbatim)
 _memory/loop/breaker-state.json       # Model circuit breaker state (runtime, gitignored)
@@ -1276,6 +1322,7 @@ _memory/loop/attempts/                # Attempt dossiers per story (runtime, git
 _kit/{log-spawn.sh,log-spawn.cmd}  # Single-copy tools: orchestration-log writer + Windows launcher
 _kit/{memory.sh,memory.cmd}  # Single-copy tools: memory store (add / index / search / show / redact / check / rm / capture / backfill / prune)
 _kit/{trace-lint.sh,trace-lint.cmd}  # Single-copy tools: consumer-trace lint + Windows launcher
+_kit/{budget-stats.sh,budget-stats.cmd}  # Single-copy tools: dispatch-budget statistics + Windows launcher
 <!-- IF kit_guard -->
 _kit/{kit-guard.sh,kit-guard.cmd}  # Single-copy tools: kit-file guard (check / hook) + Windows launcher
 <!-- ENDIF kit_guard -->
@@ -1307,8 +1354,8 @@ _loop/{loop.sh,loop.cmd,breaker.sh,PROMPT.md}  # Headless loop driver (if enable
 ├── skills/
 │   ├── feature/       # Feature coordination
 │   │   ├── SKILL.md
-│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,memory-capture.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
-│   │   └── templates/{goal.md,task.md}
+│   │   ├── reference/{continuation-ladder.md,preflight.md,ready-groups.md,degraded-mode.md,memory-protocol.md,progress-line.md,memory-capture.md,resume.md,goal-revisions.md,corrective-tasks.md,fix-cycles.md}
+│   │   └── templates/{goal.md,task.md,progress.md}
 │   │
 │   ├── memory-capture/SKILL.md       # Session transcript distillation
 │   │
@@ -1316,17 +1363,20 @@ _loop/{loop.sh,loop.cmd,breaker.sh,PROMPT.md}  # Headless loop driver (if enable
 │   ├── task-criteria/SKILL.md         # Task evaluation criteria
 │   ├── qa-criteria/SKILL.md           # User-facing QA evaluation criteria
 │   ├── test-ladder/SKILL.md    # Rungs 1–2 mid-cycle, rung 3 at cycle end
+│   ├── dispatch-budget/SKILL.md # Tier scaffold, ## Budget and ## Context contract per spawn
 │   ├── align-docs/SKILL.md            # Phase 6: evaluator-gated doc sync
 │   └── ship-pr/SKILL.md       # Phase 7: approval-gated PR creation
 │
 └── ORCHESTRATION.md   # This file
 
 _memory/work/goals/<goal>/orchestration-log.md  # Append-only spawn ledger per goal (written by _kit/log-spawn.*)
+_memory/work/goals/<goal>/progress.md  # Orchestration Progress checkpoint (feature templates/progress.md; resume per reference/resume.md)
 _memory/work/goals/<goal>/spawns/NN-context.md  # Context package sent to spawn #NN (verbatim)
 _memory/work/goals/<goal>/spawns/NN-report.md   # Report returned by spawn #NN (verbatim)
 _kit/{log-spawn.sh,log-spawn.cmd}  # Single-copy tools: orchestration-log writer + Windows launcher
 _kit/{memory.sh,memory.cmd}  # Single-copy tools: memory store (add / index / search / show / redact / check / rm / capture / backfill / prune)
 _kit/{trace-lint.sh,trace-lint.cmd}  # Single-copy tools: consumer-trace lint + Windows launcher
+_kit/{budget-stats.sh,budget-stats.cmd}  # Single-copy tools: dispatch-budget statistics + Windows launcher
 <!-- IF kit_guard -->
 _kit/{kit-guard.sh,kit-guard.cmd}  # Single-copy tools: kit-file guard (check / hook) + Windows launcher
 <!-- ENDIF kit_guard -->
@@ -1343,6 +1393,8 @@ _memory/.index/ · _memory/raw/  # Derived index; capture output, ledgers and dr
 <!-- ENDIF !loop -->
 <!-- ENDIF !research -->
 <!-- BOOTSTRAP[skills-tree]: add the project's domain and supporting skills to this tree. -->
+
+On Codex-only installs, which ship no kit skills tree, the `skills/` branch above is absent, including the feature skill's `templates/progress.md` and `reference/resume.md` named on the `progress.md` line; write and resume `progress.md` per § Workflow State Tracking.
 
 ### Critical Reference Files
 
@@ -1459,8 +1511,8 @@ evaluator subagents — they are not invoked directly.
 | `evaluator` | Score starts at 2/5 | Actively looks for code problems | {{EVALUATOR_AUTO_FAIL_TRIGGERS}} |
 | `qa-evaluator` | Score starts at 2/5 | User-perspective behavioral QA | {{QA_AUTO_FAIL_TRIGGERS}} |
 | `evidence-collector` | Evidence only | Runs surfaces, writes index under goal qa/ | n/a |
-| `implementer` | Must complete ALL | Checklist-driven execution | Skipping requirements |
-| `test-writer` | 100% coverage required | Outcome-verifying tests | Functions without tests, live external-service calls |
+| `implementer` | Must complete ALL | Checklist-driven execution | Skipping requirements, guarding tests without a regression proof |
+| `test-writer` | 100% coverage required | Outcome-verifying tests | Functions without tests, live external-service calls, guarding tests without a regression proof |
 
 <!-- BOOTSTRAP[auto-fail-triggers]: auto-fail triggers should name project-specific sins, e.g.
      "re-implemented core auth/transport, swallowed 401/403, ignored pagination,
@@ -1469,11 +1521,9 @@ evaluator subagents — they are not invoked directly.
 
 ### Workflow State Tracking
 
-The orchestrator maintains this state throughout execution:
-<!-- IF kit_guard -->
-With the kit-file guard on, keep this block in `_memory/work/goals/[goal]/progress.md` —
-never in this file, which is kit-owned.
-<!-- ENDIF kit_guard -->
+The orchestrator maintains this state throughout execution: the block lives in `_memory/work/goals/[goal]/progress.md`, written from the feature skill's `templates/progress.md` (which adds Next step, Git, Tasks, In flight, Waiting on user, Deviations and exclusions, and replaces the Phase 4 table below with its `## Tasks` table), never in this file; resume per the feature skill's `reference/resume.md`.
+
+On Codex-only installs, which ship no kit skills tree, write `progress.md` with the fields this section lists, and resume from `progress.md`, `goal.md` and the orchestration log after checking the branch and HEAD against `progress.md`.
 
 ```markdown
 ## Orchestration Progress: [Goal Name]

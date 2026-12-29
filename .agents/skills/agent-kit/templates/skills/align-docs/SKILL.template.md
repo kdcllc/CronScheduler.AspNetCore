@@ -11,21 +11,19 @@ lands. Same evaluator-gated subagent workflow as the `feature` skill (discover �
 evaluate → execute-per-doc → final audit), but the deliverable is **accurate Markdown,
 never code**.
 
-## Core guardrails (NON-NEGOTIABLE — repeat in every subagent context package)
+## Core guardrails (repeat in every subagent context package)
 
-1. **HARD EXCLUSION — `_memory/`.** Never create, edit, or delete anything under this
-   tree. You **may READ** `_memory/work/goals/` and `_memory/work/research/` (and other
-   `_memory/` files as needed) as source-of-truth for what shipped; you must **never
-   WRITE** to `_memory/`.
-2. **DOCS-ONLY.** Never modify code, infra, tests, or config. If a doc claims behavior
-   that does not exist, **fix the doc** — never change code to match the doc.
-3. **ANTI-INVENTION.** Every documented claim must trace to a file you actually read
-   this run. If a detail is unconfirmed, **omit it** — do not guess routes, flags,
-   names, or behavior.
-4. **SCOPE DISCIPLINE.** Update only **stale or missing** content. Preserve
+1. **`_memory/` is read-only.** Read `_memory/work/goals/`, `_memory/work/research/` and
+   other `_memory/` files as the record of what shipped; create, edit or delete nothing
+   there, because the orchestrator and loop own it.
+2. **Docs only.** Leave code, infra, tests and config unchanged. If a doc claims behavior
+   that does not exist, fix the doc, not the code.
+3. **No invention.** Every documented claim traces to a file you read this run; omit a
+   detail you could not confirm rather than guess routes, flags, names or behavior.
+4. **Scope.** Update only stale or missing content. Preserve
    already-accurate prose **verbatim**. Prefer surgical edits over rewrites; a
    justified no-op for an already-correct doc is a valid outcome.
-5. **HISTORICAL LOGS.** Research scratch under `_memory/work/research/` is read-only
+5. **Research scratch.** `_memory/work/research/` is read-only
    source material; promote only implemented ground truth into {{GROUND_TRUTH_DOC}}.
 <!-- BOOTSTRAP[rendered-siblings]: if this project keeps rendered siblings of any markdown doc (e.g. a
      hand-styled .html mirror), add a guardrail here naming the exact pair(s) and
@@ -35,8 +33,11 @@ never code**.
 ## Documentation surface map
 
 In scope: **everything markdown EXCEPT `_memory/`** — READMEs, docs
-under `docs/`, per-directory instruction files, and `{{IDE_DIR}}/`
-skill/agent files.
+under `docs/`, per-directory instruction files, and the project's own skill/agent
+files. Kit-owned files listed in `orchestration-kit.manifest.json` (the emitted
+`{{IDE_DIR}}/` agents and skills among them) are out of scope too: the next emit
+overwrites them, and the autonomous loop treats them as protected paths. Fix a stale
+claim there in the kit's source instead.
 
 <!-- BOOTSTRAP[doc-buckets]: list this project's actual doc buckets and the code-area → doc mapping
      (e.g. "API routes → docs/api.md + README endpoints table"), so Phase 2 can map
@@ -121,7 +122,7 @@ A doc with zero hits is out of the edit list — it is not evaluated and not rep
 **Small-change fold.** When the edit list has ≤ 3 docs, skip 6.3 as a separate spawn:
 execute 6.4 directly and have the 6.5 final audit ALSO verify the edit-list criteria
 (coverage, scope, anti-invention) in the same spawn. Log 'Phase 6.3 folded into 6.5
-(edit list ≤ 3)'. With > 3 docs, 6.3 runs as today.
+(edit list ≤ 3)'. With more than 3 docs, 6.3 runs as its own spawn.
 
 Criteria: coverage (every stale doc caught?), scope (zero excluded-path or code edits
 planned?), anti-invention (every planned edit cites its source file?). Mandatory
