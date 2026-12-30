@@ -178,7 +178,6 @@ public class ScopePerRunTests
     [Fact]
     public async Task Unscoped_Factory_Job_Is_Disposed_Before_Its_Transient_Dependency()
     {
-        var journal = new Journal();
         var alive = new ConcurrentQueue<bool>();
         var h = SchedulerHarness.Create(s =>
         {
