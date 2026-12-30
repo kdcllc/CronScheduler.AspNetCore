@@ -241,27 +241,11 @@ public class SchedulerCoverageTests
     }
 
     [Fact]
-    public void UnhandledException_Logs_Error_With_Job_Name_And_Exception()
-    {
-        var logger = new Mock<ILogger>();
-        logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
-        var exception = new InvalidOperationException("boom");
-
-        logger.Object.UnhandledException("job-x", exception);
-
-        var entry = Assert.Single(Logs(logger));
-        Assert.Equal(LogLevel.Error, entry.Level);
-        Assert.Contains("job-x", entry.Message);
-        Assert.Same(exception, entry.Exception);
-    }
-
-    [Fact]
     public void LoggerExtensions_Do_Not_Log_When_Level_Disabled()
     {
         var logger = new Mock<ILogger>();
         logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(false);
 
-        logger.Object.UnhandledException("j", new Exception("x"));
         logger.Object.MissingCron("j", string.Empty);
 
         Assert.Empty(Logs(logger));

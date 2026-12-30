@@ -60,7 +60,7 @@ public class QueuedHostedService : BackgroundService
             {
                 await workItem(stoppingToken).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 var message = $"{nameof(QueuedHostedService)} encountered error while executing {workItemName} task.";
 
@@ -68,7 +68,7 @@ public class QueuedHostedService : BackgroundService
                 {
                     onException?.Invoke(new Exception(message, ex));
                 }
-                catch (Exception callbackException)
+                catch (Exception callbackException) when (callbackException is not OutOfMemoryException)
                 {
                     _logger.WorkItemExceptionHandlerFailed(nameof(QueuedHostedService), workItemName, callbackException);
                 }
@@ -90,6 +90,13 @@ public class QueuedHostedService : BackgroundService
         var interval = _options.ApplicationOnStopWaitTimeout > TimeSpan.Zero
             ? _options.ApplicationOnStopWaitTimeout
             : TimeSpan.FromSeconds(10);
+
+        // Task.Delay throws for anything longer than int.MaxValue milliseconds.
+        var maxInterval = TimeSpan.FromMilliseconds(int.MaxValue);
+        if (interval > maxInterval)
+        {
+            interval = maxInterval;
+        }
 
         while (!_context.IsComplete)
         {

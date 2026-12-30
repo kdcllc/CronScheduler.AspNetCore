@@ -122,6 +122,166 @@ public class ScopePerRunTests
         Assert.Single(job.Contexts.Select(c => c.Services).Distinct());
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Unscoped_Factory_Instances_Built_By_Validation_Are_Disposed_With_The_Provider(bool asyncDisposable, bool run)
+    {
+        var journal = new Journal();
+        var made = 0;
+        var h = Build(journal, b =>
+        {
+            var options = Cron(Yearly, o => o.UseScopePerRun = false);
+
+            if (asyncDisposable)
+            {
+                b.AddJob(
+                    _ =>
+                    {
+                        Interlocked.Increment(ref made);
+                        return new AsyncDisposableJob(journal);
+                    },
+                    options);
+            }
+            else
+            {
+                b.AddJob(
+                    _ =>
+                    {
+                        Interlocked.Increment(ref made);
+                        return new DisposableJob(journal);
+                    },
+                    options);
+            }
+        });
+        var name = asyncDisposable ? nameof(AsyncDisposableJob) : nameof(DisposableJob);
+
+        if (run)
+        {
+            await RunTwiceAsync(h, name, () => journal.Jobs.Count);
+        }
+        else
+        {
+            await h.StartAsync();
+        }
+
+        await h.StopAsync(CancellationToken.None);
+        await h.Services.DisposeAsync();
+
+        // validation builds the instance the runs use.
+        Assert.Equal(1, made);
+        Assert.Equal(1, journal.Disposed);
+    }
+
+    [Fact]
+    public async Task Unscoped_Factory_Job_Is_Disposed_Before_Its_Transient_Dependency()
+    {
+        var journal = new Journal();
+        var alive = new ConcurrentQueue<bool>();
+        var h = SchedulerHarness.Create(s =>
+        {
+            s.AddTransient<Writer>();
+            s.AddScheduler(b => b.AddJob(
+                sp => new WriterJob(sp.GetRequiredService<Writer>(), alive),
+                Cron(Yearly, o => o.UseScopePerRun = false)));
+        });
+        await h.StartAsync();
+
+        Assert.True(await h.Control.TriggerAsync(nameof(WriterJob), TestContext.Current.CancellationToken));
+        await h.StopAsync(CancellationToken.None);
+        await h.Services.DisposeAsync();
+
+        Assert.True(Assert.Single(alive));
+    }
+
+    private sealed class Writer : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose()
+        {
+            Disposed = true;
+        }
+    }
+
+    private sealed class WriterJob(Writer writer, ConcurrentQueue<bool> alive) : IScheduledJob, IDisposable
+    {
+        public string Name => nameof(WriterJob);
+
+        public Task ExecuteAsync(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+            alive.Enqueue(!writer.Disposed);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Dispose_Error_Does_Not_Replace_The_Job_Exception(bool factory)
+    {
+        var jobError = new InvalidOperationException("job failed");
+        var reported = new ConcurrentQueue<Exception>();
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            s.AddSingleton(new ThrowingDisposeJob.Error(jobError));
+            s.AddScheduler(b =>
+            {
+                b.AddUnobservedTaskExceptionHandler(_ => (_, e) =>
+                {
+                    reported.Enqueue(e.Exception);
+                    e.SetObserved();
+                });
+
+                if (factory)
+                {
+                    b.AddJob(sp => new ThrowingDisposeJob(sp.GetRequiredService<ThrowingDisposeJob.Error>()), Cron(Yearly));
+                }
+                else
+                {
+                    b.AddJob<ThrowingDisposeJob>(configure: Cron(Yearly));
+                }
+            });
+        });
+        await h.StartAsync();
+        var validationLogs = DisposeLogs(h);
+
+        Assert.True(await h.Control.TriggerAsync(nameof(ThrowingDisposeJob), TestContext.Current.CancellationToken));
+        await UntilAsync(() => !reported.IsEmpty, "the handler");
+
+        Assert.Same(jobError, Assert.Single(reported).GetBaseException());
+        Assert.Contains(h.Logs.Entries, e => e.Level == LogLevel.Error && ReferenceEquals(e.Exception?.GetBaseException(), jobError));
+        Assert.True(DisposeLogs(h) > validationLogs);
+    }
+
+    private static int DisposeLogs(SchedulerHarness h)
+    {
+        return h.Logs.Entries.Count(e => e.Exception?.Message == "dispose failed");
+    }
+
+    private sealed class ThrowingDisposeJob(ThrowingDisposeJob.Error error) : IScheduledJob, IDisposable
+    {
+        public string Name => nameof(ThrowingDisposeJob);
+
+        public Task ExecuteAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromException(error.Exception);
+        }
+
+        public void Dispose()
+        {
+            throw new InvalidOperationException("dispose failed");
+        }
+
+        public sealed record Error(Exception Exception);
+    }
+
     private static void AddFactory(SchedulerBuilder builder, Journal journal, bool asyncDisposable, bool scoped)
     {
         var options = Cron(Yearly, o => o.UseScopePerRun = scoped);

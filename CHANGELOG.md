@@ -2,7 +2,28 @@
 Change Log
 ===============================================================================
 
-Version 5.0.0 (Unreleased)
+Version 5.0.1
+
+- Fixed: a configuration reload with an unknown `CronTimeZone` keeps the previous schedule and logs an error, instead of moving the job to local time. A job that started with an unknown zone rejects reloads until the zone is fixed.
+- Fixed: a configuration reload with a value that cannot be bound, for example an unknown `OverlapPolicy`, logs an error and keeps the previous schedule.
+- Fixed: `RunImmediately` is no longer lost when the first `AddOrUpdate` of a job fails or has an empty `CronSchedule`.
+- Fixed: an error is logged when a running job has no future occurrence left.
+- Fixed: the scheduler still cancels and awaits running jobs at shutdown when a cancellation callback of a manual run throws.
+- Fixed: a paused job no longer starts a cron or immediate run that was due as it was paused, and an immediate run that did not start stays due after `Resume`.
+- Fixed: `Pause` that races with `Remove` no longer leaves the removed name paused.
+- Fixed: the trace span of a pending `QueueOne` run is parented to the activity that queued it. The run no longer inherits the baggage and ambient activity of an earlier run.
+- Fixed: the instance that startup validation builds from a factory with `UseScopePerRun = false` is now the one the runs use, and it is disposed with the host.
+- Fixed: on the `net10.0` build, when the host starts services concurrently, job validation now runs before any service starts.
+- Fixed: a job registered under two names that cannot be built is reported once by startup validation.
+- Fixed: a dispose error after a failed run is logged and no longer replaces the exception of the job.
+- Fixed: a very large `ApplicationOnStopWaitTimeout` of the background queue no longer throws during shutdown.
+- Fixed: the startup job runner no longer resumes on the caller's synchronization context between jobs.
+- Changed: an exception from your own `IOptionsMonitor<SchedulerOptions>.OnChange` callback during a reload is now logged, instead of being thrown from `IConfigurationRoot.Reload()`.
+- Changed: with `ValidateScopes`, a factory job with `UseScopePerRun = false` that resolves a scoped service now fails at host start instead of at its first run.
+- Changed: the background queue and startup job catches (not scheduled job runs) no longer swallow `OutOfMemoryException`. An `OutOfMemoryException` in a background queue item or a startup job now propagates.
+- Maintenance: CodeQL results for generated code are filtered out, pull request CI checks the code format, the documentation pages workflow is updated, and code quality findings in tests and samples are fixed.
+
+Version 5.0.0
 
 - Added `OverlapPolicy` (`Skip`, `Allow`, `QueueOne`) on `SchedulerOptions`.
 - Added a new dependency injection scope for each run (`SchedulerOptions.UseScopePerRun`).

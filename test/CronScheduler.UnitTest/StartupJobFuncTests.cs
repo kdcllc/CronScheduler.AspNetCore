@@ -42,11 +42,9 @@ public class StartupJobFuncTests
     {
         async Task CompletedTask() => await Task.CompletedTask;
 
-        var host = CreateHost(services => services.AddStartupJobInitializer(CompletedTask));
+        using var host = CreateHost(services => services.AddStartupJobInitializer(CompletedTask));
 
         await host.RunStartupJobsAsync(TestContext.Current.CancellationToken);
-
-        host.Dispose();
     }
 
     private sealed class CompletingStartupJob(ConcurrentQueue<string> ran) : IStartupJob

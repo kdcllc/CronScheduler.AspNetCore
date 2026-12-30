@@ -48,13 +48,18 @@ internal sealed class DescriptorJob : IScheduledJob
 {
     private readonly JobDescriptor _descriptor;
     private readonly IServiceProvider _root;
+    private readonly ILogger<DescriptorJob>? _logger;
     private readonly object _gate = new object();
     private IScheduledJob? _rootInstance;
+    private bool _tracked;
 
     public DescriptorJob(JobDescriptor descriptor, IServiceProvider root)
     {
         _descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
         _root = root ?? throw new ArgumentNullException(nameof(root));
+
+        // captured here: resolving from a disposed provider throws, which would replace a job's exception.
+        _logger = root.GetService<ILogger<DescriptorJob>>();
     }
 
     public string Name => _descriptor.Name;
@@ -87,28 +92,34 @@ internal sealed class DescriptorJob : IScheduledJob
         }
 
         var scope = _root.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var failed = true;
 
         try
         {
             var job = _descriptor.Resolve(scope.ServiceProvider);
+            var jobFailed = true;
 
             try
             {
                 await InvokeAsync(job, scope.ServiceProvider, jobName, runId, trigger, scheduledTime, startTime, cancellationToken)
                     .ConfigureAwait(false);
+
+                jobFailed = false;
             }
             finally
             {
                 // type-registered jobs are disposed by the scope only; factory results are unknown to DI.
                 if (_descriptor.Factory != null)
                 {
-                    await FactoryJobDisposer.DisposeJobAsync(job).ConfigureAwait(false);
+                    await DisposeAfterRunAsync(() => FactoryJobDisposer.DisposeJobAsync(job), jobName, jobFailed).ConfigureAwait(false);
                 }
             }
+
+            failed = false;
         }
         finally
         {
-            await scope.DisposeAsync().ConfigureAwait(false);
+            await DisposeAfterRunAsync(() => scope.DisposeAsync(), jobName, failed).ConfigureAwait(false);
         }
     }
 
@@ -132,26 +143,55 @@ internal sealed class DescriptorJob : IScheduledJob
         return job.ExecuteAsync(cancellationToken);
     }
 
-    private IScheduledJob GetRootInstance()
+    // after a failed run a dispose error is only logged, so it does not replace the run's exception.
+    private async Task DisposeAfterRunAsync(Func<ValueTask> dispose, string jobName, bool runFailed)
     {
-        // a failed construction is not cached, so the next run tries again.
+        try
+        {
+            await dispose().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (runFailed && ex is not OutOfMemoryException)
+        {
+            _logger?.JobDisposeFailed(jobName, ex);
+        }
+    }
+
+    /// <summary>
+    /// Builds, once, the instance that unscoped runs use. The caller must then call <see cref="TrackRootInstance"/>.
+    /// </summary>
+    internal IScheduledJob BuildRootInstance()
+    {
+        // a failed construction is not cached, so the next call tries again.
         lock (_gate)
         {
-            if (_rootInstance == null)
-            {
-                var instance = _descriptor.Resolve(_root);
-
-                if (_descriptor.Factory != null)
-                {
-                    // resolved after the factory ran, so the job is disposed before what the factory resolved.
-                    _root.GetRequiredService<FactoryJobDisposer>().Add(instance);
-                }
-
-                _rootInstance = instance;
-            }
-
-            return _rootInstance;
+            return _rootInstance ??= _descriptor.Resolve(_root);
         }
+    }
+
+    /// <summary>
+    /// Hands a factory-built root instance to the <see cref="FactoryJobDisposer"/>. The disposer is created by
+    /// the first call, and the provider disposes what was created before it only after it.
+    /// </summary>
+    internal void TrackRootInstance()
+    {
+        lock (_gate)
+        {
+            if (!_tracked && _rootInstance != null && _descriptor.Factory != null)
+            {
+                _root.GetRequiredService<FactoryJobDisposer>().Add(_rootInstance);
+                _tracked = true;
+            }
+        }
+    }
+
+    private IScheduledJob GetRootInstance()
+    {
+        var instance = BuildRootInstance();
+
+        // after the factory ran, so the job is disposed before what the factory resolved.
+        TrackRootInstance();
+
+        return instance;
     }
 }
 
@@ -216,7 +256,7 @@ internal sealed class FactoryJobDisposer : IDisposable, IAsyncDisposable
                     Task.Run(() => DisposeJobAsync(job).AsTask()).GetAwaiter().GetResult();
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger.JobDisposeFailed(job.Name, ex);
             }
@@ -231,7 +271,7 @@ internal sealed class FactoryJobDisposer : IDisposable, IAsyncDisposable
             {
                 await DisposeJobAsync(job).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger.JobDisposeFailed(job.Name, ex);
             }

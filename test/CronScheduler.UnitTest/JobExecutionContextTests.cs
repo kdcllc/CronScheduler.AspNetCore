@@ -143,7 +143,7 @@ public class JobExecutionContextTests
 
             for (var i = 0; i < 3; i++)
             {
-                GC.Collect();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
                 GC.WaitForPendingFinalizers();
             }
 

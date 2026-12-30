@@ -10,8 +10,16 @@ dotnet add package CronScheduler.Extensions
 
 ## Quick start
 
+In a console project, also add the Generic Host package:
+
+```bash
+dotnet add package Microsoft.Extensions.Hosting
+```
+
 ```csharp
 using CronScheduler.Extensions.Scheduler;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddScheduler(s => s.AddJob<HelloJob>(configure: o => o.CronSchedule = "*/10 * * * * *"));

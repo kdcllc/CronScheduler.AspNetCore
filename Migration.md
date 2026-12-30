@@ -20,7 +20,7 @@ ctx.AddJob<TestJob>(configure: o => o.OverlapPolicy = OverlapPolicy.Allow);
 
 - What changed: `SchedulerOptions.UseScopePerRun` defaults to `true`. A job added with `AddJob` is built again for each run.
 - Why: scoped services, such as a `DbContext`, now work in jobs.
-- Opt out: `UseScopePerRun = false`. The job is built once from the root provider, as in 4.x. Do this if the job keeps state in fields.
+- Opt out: `UseScopePerRun = false`. The job is built once from the root provider, as in 4.x. Do this if the job keeps state in fields. Startup validation builds a factory job from the root provider at host start, the runs reuse that instance, and it is disposed with the host. With `ValidateScopes`, a factory that resolves a scoped service then fails at start.
 
 ```csharp
 ctx.AddJob<TestJob>(configure: o => o.UseScopePerRun = false);
@@ -121,7 +121,7 @@ Precedence differs. With `AddJob<TJob, TJobOptions>` configuration wins over `co
 ### Other behavior changes
 
 - A job that is due exactly now runs.
-- A reload to an invalid or empty expression keeps the old schedule. A reload to a valid expression with no future occurrence removes the schedule.
+- A reload to an invalid or empty expression keeps the old schedule. A reload with an unknown `CronTimeZone` also keeps the previous schedule and logs an error; a job that started with an unknown zone (`ValidateOnStart(false)`) rejects reloads until the zone is fixed. A reload with a configuration value that cannot be bound, such as an unknown `OverlapPolicy`, also keeps the previous schedule and logs an error. A reload to a valid expression with no future occurrence removes the schedule.
 - A job's `OperationCanceledException` at shutdown is logged at Error.
 
 ## Migration from 3.x to 4.x

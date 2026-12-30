@@ -43,3 +43,20 @@ jobs:
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
+          upload: failure-only
+          output: sarif-results
+
+      # Generated code under obj/ changes line numbers on every build, so its results are not uploaded.
+      - name: Drop results in generated code
+        shell: bash
+        run: |
+          for sarif in sarif-results/*.sarif; do
+            jq '.runs[] |= (.results |= ((. // []) | map(select(any(.locations[]?.physicalLocation.artifactLocation.uri // ""; test("(^|/)obj/")) | not))))' "$sarif" > "$sarif.tmp"
+            mv "$sarif.tmp" "$sarif"
+          done
+
+      - name: Upload filtered SARIF
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: sarif-results
+          category: "/language:${{ matrix.language }}"

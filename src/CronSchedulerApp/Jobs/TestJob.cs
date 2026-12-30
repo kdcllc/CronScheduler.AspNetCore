@@ -11,7 +11,7 @@ namespace CronSchedulerApp.Jobs;
 public class TestJob : IScheduledJob
 {
     private readonly ILogger<TestJob> _logger;
-    private SchedulerOptions _options;
+    private readonly SchedulerOptions _options;
 
     public TestJob(
         SchedulerOptions options,

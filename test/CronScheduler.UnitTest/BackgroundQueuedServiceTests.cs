@@ -26,10 +26,10 @@ public class BackgroundQueuedServiceTests
     public async Task QueuedHostedService_Runs_Work_Item_And_Marks_Complete()
     {
         var context = new BackgroundTaskContext();
-        var queue = new BackgroundTaskQueue(context);
+        using var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        var service = CreateService(queue, context, lifetime, logs);
+        using var service = CreateService(queue, context, lifetime, logs);
 
         var ran = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.QueueBackgroundWorkItem(
@@ -59,10 +59,10 @@ public class BackgroundQueuedServiceTests
     public async Task QueuedHostedService_Failing_Item_Invokes_OnException_Logs_Error_And_Continues()
     {
         var context = new BackgroundTaskContext();
-        var queue = new BackgroundTaskQueue(context);
+        using var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        var service = CreateService(queue, context, lifetime, logs);
+        using var service = CreateService(queue, context, lifetime, logs);
 
         var boom = new InvalidOperationException("boom");
         Exception? received = null;
@@ -110,10 +110,10 @@ public class BackgroundQueuedServiceTests
     public async Task QueuedHostedService_Start_And_Stop_Log_And_Complete_Execution()
     {
         var context = new BackgroundTaskContext();
-        var queue = new BackgroundTaskQueue(context);
+        using var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        var service = CreateService(queue, context, lifetime, logs);
+        using var service = CreateService(queue, context, lifetime, logs);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
 
@@ -135,10 +135,10 @@ public class BackgroundQueuedServiceTests
     {
         var context = new BackgroundTaskContext();
         context.RegisterTask(); // outstanding work that would block if waiting were enabled
-        var queue = new BackgroundTaskQueue(context);
+        using var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        var service = CreateService(queue, context, lifetime, logs, enableWait: false);
+        using var service = CreateService(queue, context, lifetime, logs, enableWait: false);
 
         await service.StopAsync(CancellationToken.None)
             .WaitAsync(PollTimeout, TestContext.Current.CancellationToken);
@@ -152,10 +152,10 @@ public class BackgroundQueuedServiceTests
     {
         var context = new BackgroundTaskContext();
         context.RegisterTask();
-        var queue = new BackgroundTaskQueue(context);
+        using var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        var service = CreateService(queue, context, lifetime, logs, enableWait: true, waitTimeout: TimeSpan.FromMilliseconds(50));
+        using var service = CreateService(queue, context, lifetime, logs, enableWait: true, waitTimeout: TimeSpan.FromMilliseconds(50));
 
         var stopping = service.StopAsync(CancellationToken.None);
 
@@ -167,6 +167,38 @@ public class BackgroundQueuedServiceTests
         await stopping.WaitAsync(PollTimeout, TestContext.Current.CancellationToken);
         Assert.Contains(logs.Entries, e => e.Message.Contains("is entered"));
         Assert.Contains(logs.Entries, e => e.Message.Contains("is waiting"));
+    }
+
+    [Fact]
+    public async Task StopAsync_Wait_Enabled_With_Huge_Logging_Interval_Waits_And_Stops()
+    {
+        var context = new BackgroundTaskContext();
+        using var queue = new BackgroundTaskQueue(context);
+        var logs = new CapturingLogger<QueuedHostedService>();
+        using var lifetime = new LifetimeStub();
+        using var service = CreateService(queue, context, lifetime, logs, enableWait: true, waitTimeout: TimeSpan.MaxValue);
+
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.QueueBackgroundWorkItem(
+            async _ =>
+            {
+                started.TrySetResult(true);
+                await release.Task;
+            },
+            "pending-item");
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(PollTimeout, TestContext.Current.CancellationToken);
+
+        var stopping = service.StopAsync(CancellationToken.None);
+        release.TrySetResult(true);
+
+        await stopping.WaitAsync(PollTimeout, TestContext.Current.CancellationToken);
+        Assert.True(context.IsComplete);
+
+        // base.StopAsync ran: the execution loop has ended.
+        await WaitUntilAsync(() => service.ExecuteTask!.IsCompleted);
     }
 
     [Fact]

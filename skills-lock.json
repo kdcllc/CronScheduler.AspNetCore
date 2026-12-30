@@ -26,6 +26,13 @@
       "source": "github/awesome-copilot",
       "sourceType": "github"
     },
+    "documentation": {
+      "commit": "cda82fc853026cda5cfac488ea6d931cf5c89859",
+      "computedHash": "d401429502dcfb37aadfbeddcc3577a9618c393555d305c56821800570dcd1ed",
+      "skillPath": "engineering/skills/documentation/SKILL.md",
+      "source": "anthropics/knowledge-work-plugins",
+      "sourceType": "github"
+    },
     "dotnet-best-practices": {
       "computedHash": "",
       "skillPath": "skills/dotnet-best-practices/SKILL.md",

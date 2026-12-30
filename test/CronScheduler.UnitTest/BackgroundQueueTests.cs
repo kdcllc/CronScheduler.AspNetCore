@@ -15,7 +15,7 @@ public class BackgroundQueueTests
         var workItemName = "TestItem";
         var context = new BackgroundTaskContext();
 
-        var service = new BackgroundTaskQueue(context);
+        using var service = new BackgroundTaskQueue(context);
 
         service.QueueBackgroundWorkItem(
         async token => await Task.CompletedTask,
@@ -26,7 +26,5 @@ public class BackgroundQueueTests
         await task.workItem(CancellationToken.None);
 
         Assert.Equal(workItemName, task.workItemName);
-
-        service.Dispose();
     }
 }

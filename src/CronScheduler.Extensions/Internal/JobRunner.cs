@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,6 +51,7 @@ internal sealed class JobRunner
     /// Starts a run of the job, honoring its <see cref="OverlapPolicy"/>.
     /// </summary>
     /// <returns><see langword="true"/> when the run was started or queued; otherwise <see langword="false"/>.</returns>
+    /// <remarks>A cron or immediate run of a paused job is not started; a rejected immediate run stays due.</remarks>
     public bool TryStart(
         string jobName,
         SchedulerTaskWrapper wrapper,
@@ -63,10 +65,18 @@ internal sealed class JobRunner
         }
 
         var state = _states.GetOrAdd(jobName, _ => new JobState());
-        var request = new RunRequest(trigger, scheduledTime, stoppingToken);
+        var request = new RunRequest(trigger, scheduledTime, stoppingToken, Activity.Current?.Context ?? default);
 
         lock (state.Gate)
         {
+            // the job may have been paused after the scheduler loop picked it up; checked before the QueueOne slot.
+            if (trigger != JobTrigger.Manual && IsPaused?.Invoke(jobName) == true)
+            {
+                RejectPaused(jobName, wrapper, trigger, scheduledTime);
+
+                return false;
+            }
+
             if (!state.Runs.IsEmpty && wrapper.OverlapPolicy != OverlapPolicy.Allow)
             {
                 if (wrapper.OverlapPolicy == OverlapPolicy.QueueOne && state.Pending == null)
@@ -103,6 +113,19 @@ internal sealed class JobRunner
         lock (state.Gate)
         {
             return DropPausedPendingRun(state, jobName);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/> under the job's state gate, so no start of the job is evaluated meanwhile.
+    /// </summary>
+    internal void WithStateGate(string jobName, Action action)
+    {
+        var state = _states.GetOrAdd(jobName, _ => new JobState());
+
+        lock (state.Gate)
+        {
+            action();
         }
     }
 
@@ -145,6 +168,29 @@ internal sealed class JobRunner
             TaskScheduler.Default);
     }
 
+    private void RejectPaused(string jobName, SchedulerTaskWrapper wrapper, JobTrigger trigger, DateTimeOffset scheduledTime)
+    {
+        if (trigger != JobTrigger.Immediate)
+        {
+            CronSchedulerInstrumentation.RecordSkipped(jobName, CronSchedulerInstrumentation.PausedReason);
+
+            return;
+        }
+
+        // the loop already moved past the immediate run; it never started, so it stays due and is not a skip.
+        if (_registrations is SchedulerRegistration registration)
+        {
+            // lock order: state.Gate, then the registration's publish gate.
+            registration.RestoreImmediate(jobName, wrapper, scheduledTime);
+
+            return;
+        }
+
+        wrapper.IsImmediatePending = true;
+        wrapper.NextRunTime = scheduledTime;
+        wrapper.LastRunTime = default;
+    }
+
     // the only place a pending run is dropped because its job is paused.
     // must be called while holding state.Gate.
     private static bool DropPausedPendingRun(JobState state, string jobName)
@@ -185,6 +231,8 @@ internal sealed class JobRunner
                 if (!pending.StoppingToken.IsCancellationRequested
                     && _registrations.Jobs.TryGetValue(jobName, out var wrapper))
                 {
+                    // this continuation carries the activity of an earlier launcher, not of the run's queuer.
+                    Activity.Current = null;
                     Launch(state, jobName, wrapper.ScheduledJob, pending);
                 }
             }
@@ -198,7 +246,10 @@ internal sealed class JobRunner
         var runId = Guid.NewGuid().ToString("N");
 
         var trigger = CronSchedulerInstrumentation.GetTriggerValue(request.Trigger);
-        using var activity = CronSchedulerInstrumentation.StartJobRun(jobName, trigger, runId, request.ScheduledTime);
+
+        // a run started directly still has its queuer's activity as current; a pending run does not.
+        var parentContext = Activity.Current == null ? request.ParentContext : default;
+        using var activity = CronSchedulerInstrumentation.StartJobRun(jobName, trigger, runId, request.ScheduledTime, parentContext);
 
         // read once, so a listener that attaches during the run does not see an unmatched decrement.
         var countActive = CronSchedulerInstrumentation.JobActive.Enabled;
@@ -269,8 +320,9 @@ internal sealed class JobRunner
 
     private sealed class RunRequest
     {
-        public RunRequest(JobTrigger trigger, DateTimeOffset scheduledTime, CancellationToken stoppingToken)
+        public RunRequest(JobTrigger trigger, DateTimeOffset scheduledTime, CancellationToken stoppingToken, ActivityContext parentContext)
         {
+            ParentContext = parentContext;
             Trigger = trigger;
             ScheduledTime = scheduledTime;
             StoppingToken = stoppingToken;
@@ -281,5 +333,7 @@ internal sealed class JobRunner
         public DateTimeOffset ScheduledTime { get; }
 
         public CancellationToken StoppingToken { get; }
+
+        public ActivityContext ParentContext { get; }
     }
 }

@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 
 using CronScheduler.Extensions.StartupInitializer;
 
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 using Moq;
@@ -76,6 +78,63 @@ public class StartupJobInitializerTests
         Assert.DoesNotContain(logs, l => l.Message.Contains("completed queuing"));
     }
 
+    [Fact]
+    public async Task StartJobsAsync_Does_Not_Capture_The_Synchronization_Context()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (sut, logger) = Create(new PendingJob(release.Task));
+        var context = new CountingSynchronizationContext();
+        var original = SynchronizationContext.Current;
+        Task running;
+
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            running = sut.StartJobsAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(original);
+        }
+
+        Assert.False(running.IsCompleted);
+        release.SetResult();
+        await running.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, context.PostCount);
+        Assert.Contains(SchedulerCoverageTests.Logs(logger), l => l.Message.Contains("completed queuing 1 jobs"));
+    }
+
+    [Fact]
+    public async Task RunStartupJobsAsync_Does_Not_Capture_The_Synchronization_Context()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (sut, logger) = Create(new PendingJob(release.Task));
+        await using var provider = new ServiceCollection().AddSingleton(sut).BuildServiceProvider();
+        var host = new Mock<IHost>();
+        host.SetupGet(h => h.Services).Returns(provider);
+        var context = new CountingSynchronizationContext();
+        var original = SynchronizationContext.Current;
+        Task running;
+
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            running = host.Object.RunStartupJobsAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(original);
+        }
+
+        Assert.False(running.IsCompleted);
+        release.SetResult();
+        await running.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, context.PostCount);
+        Assert.Contains(SchedulerCoverageTests.Logs(logger), l => l.Message.Contains("completed queuing 1 jobs"));
+    }
+
     private static (StartupJobInitializer Sut, Mock<ILogger> Logger) Create(params IStartupJob[] jobs)
     {
         var logger = new Mock<ILogger>();
@@ -83,6 +142,27 @@ public class StartupJobInitializerTests
         var factory = new Mock<ILoggerFactory>();
         factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
         return (new StartupJobInitializer(jobs, factory.Object), logger);
+    }
+
+    private sealed class PendingJob(Task completion) : IStartupJob
+    {
+        public Task ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            return completion;
+        }
+    }
+
+    private sealed class CountingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            base.Post(d, state);
+        }
     }
 
     private sealed class RecordingJob(List<string> order, string name, Exception? toThrow = null) : IStartupJob
