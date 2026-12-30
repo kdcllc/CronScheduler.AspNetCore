@@ -2,7 +2,50 @@
 Change Log
 ===============================================================================
 
-Version 4.0.0 (Unreleased)
+Version 5.0.0 (Unreleased)
+
+- Added `OverlapPolicy` (`Skip`, `Allow`, `QueueOne`) on `SchedulerOptions`.
+- Added a new dependency injection scope for each run (`SchedulerOptions.UseScopePerRun`).
+- Added `IScheduledJobWithContext` and `JobExecutionContext` (job name, run id, trigger, scheduled and start time, services).
+- Added `ISchedulerControl` to trigger, pause and resume jobs by name.
+- Added startup validation of all jobs (`SchedulerBuilder.ValidateOnStart`).
+- Added traces and metrics through the `CronScheduler` `ActivitySource` and `Meter`; names are in `CronSchedulerDiagnostics`.
+- Added `TimeProvider` support, so tests can drive the scheduler with `FakeTimeProvider`.
+- Added Native AOT support on `net10.0` (`IsAotCompatible`), `SchedulerBuilder.AddJobWithBinding` and an AOT canary in CI.
+- Fixed: `AddJob<T>` and factory jobs work under trimming and Native AOT.
+- Fixed: jobs with custom `TJobOptions` now pick up a new schedule on configuration reload.
+- Fixed: the host shutdown waits for running jobs, bounded by the host shutdown timeout.
+- Fixed: every unhandled job exception is logged at Error, with the job name and run id. This includes `OperationCanceledException` at shutdown.
+- Fixed: a failed background queue item no longer blocks shutdown, and a failing `onException` callback no longer stops the queue.
+- Fixed: background queue state is per service collection, not static.
+- Fixed: a cron expression with no future occurrence no longer crashes with a `Nullable` error.
+- Changed: an invalid or empty schedule on configuration reload keeps the previous schedule and logs an error. A valid expression with no future occurrence removes the schedule.
+- Changed: a job that is due exactly now runs.
+- Changed: the scheduler sleeps until the next occurrence (at most 30 seconds) instead of polling every second. A direct change to `SchedulerTaskWrapper.NextRunTime` can take up to 30 seconds to be seen.
+- Changed: a `cronscheduler.job.skipped` listener that attaches late receives the occurrences skipped since the pause in one burst.
+- Changed: logging uses `[LoggerMessage]` source generation.
+- Breaking: the default overlap policy is `Skip`. Use `OverlapPolicy = Allow` for the 4.x behavior.
+- Breaking: each run gets its own dependency injection scope. Use `UseScopePerRun = false` for the 4.x behavior.
+- Breaking: the host fails to start when a job is invalid, for example when its time zone is unknown. Use `ValidateOnStart(false)` to opt out.
+- Breaking: an empty `CronSchedule` fails startup. 4.x skipped the job with a warning, and some apps use this to disable a job. `ValidateOnStart(false)` keeps the 4.x behavior.
+- Breaking: missed occurrences are not replayed. A scheduler that falls behind runs the job at most once.
+- Breaking: `RunImmediately` no longer runs again on configuration reload or on `AddOrUpdate` of an existing job.
+- Breaking: the `Bet.Extensions.Options` dependency is removed, so this transitive package disappears.
+- Breaking: on `net10.0` both generic `AddJob<TJob, TJobOptions>` overloads and `AddSchedulerJob<TJob, TJobOptions>` carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`. Use `AddJobWithBinding` for Native AOT.
+- Breaking: `AddJob` no longer registers an `IScheduledJob` service. Use `ISchedulerRegistration.Jobs`.
+- Changed: an `IScheduledJob` service with the same name as an `AddJob` job is skipped, and a Warning is logged.
+- Breaking: startup validation builds each `AddJob` job once.
+- Breaking: the background queue `StopAsync` waits for queued items asynchronously, instead of a `Thread.Sleep` loop on application stopping. The host shutdown timeout bounds the wait.
+- Breaking: the scheduler disposes the job a factory returns. A factory that returns a container-owned singleton needs `UseScopePerRun = false`.
+- Breaking: `IBackgroundTaskQueue` is registered with `TryAddSingleton`, so a queue the app registers first is used.
+- Breaking: for `AddJob` jobs, `SchedulerTaskWrapper.ScheduledJob` is a scheduler-owned proxy, not your job instance.
+- Added a DocFX documentation site published to GitHub Pages.
+- Updated the samples with scoped jobs, run context, job control endpoints (development only) and OpenTelemetry.
+- Updated dependencies, including Microsoft.Extensions 10.0.16, and removed vulnerable and deprecated packages. `netstandard2.0` adds `Microsoft.Bcl.TimeProvider` and `System.Diagnostics.DiagnosticSource`.
+- Fixed the `Quartz` package tag and added `OpenTelemetry` and `NativeAOT` tags.
+- Added SUPPORT.md and a "Paid help" section in the README (shown on nuget.org); the packages stay free under the MIT license.
+
+Version 4.0.0 (11/02/2026)
 
 - Added .NET 10 support; libraries now target `net10.0` and `netstandard2.0`.
 - Upgraded Cronos from 0.8.x to 0.13.0.

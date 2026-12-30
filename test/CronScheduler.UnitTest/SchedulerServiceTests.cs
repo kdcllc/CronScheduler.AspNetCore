@@ -90,7 +90,7 @@ public class SchedulerServiceTests(ITestOutputHelper output)
 
         var name = typeof(TestJob).Name;
 
-        service.AddChangeTokenOptions<SchedulerOptions>("SchedulerJobs:TestJobException", name, _ => { });
+        service.AddSchedulerOptionsBinding("SchedulerJobs:TestJobException", name, _ => { });
 
         service.AddLogging(builder =>
         {
@@ -117,10 +117,47 @@ public class SchedulerServiceTests(ITestOutputHelper output)
 
         Assert.Single(instance.Jobs);
 
-        configuration.Providers.ToList()[0].Set("SchedulerJobs:TestJobException:CronSchedule", "*/1 * * * * *");
-        configuration.Reload();
+        foreach (var schedule in new[] { "*/1 * * * * *", "*/5 * * * * *" })
+        {
+            configuration.Providers.ToList()[0].Set("SchedulerJobs:TestJobException:CronSchedule", schedule);
+            configuration.Reload();
+
+            Assert.Equal(CronExpression.Parse(schedule, CronFormat.IncludeSeconds), instance.Jobs[name].Schedule);
+        }
 
         output.WriteLine(instance.Jobs.ToArray()[0].Value.Schedule.ToString());
+    }
+
+    [Fact]
+    public void Reload_Updates_Schedule_Of_Job_With_Custom_Options()
+    {
+        var name = typeof(TestJob).Name;
+        var key = $"SchedulerJobs:{name}:CronSchedule";
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { { key, "*/10 * * * * *" } })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddLogging();
+        services.AddScheduler(builder => builder.AddJob<TestJob, CustomOptions>());
+
+        using var sp = services.BuildServiceProvider();
+        var registration = sp.GetRequiredService<ISchedulerRegistration>();
+
+        Assert.Equal(CronExpression.Parse("*/10 * * * * *", CronFormat.IncludeSeconds), registration.Jobs[name].Schedule);
+
+        foreach (var schedule in new[] { "*/1 * * * * *", "*/5 * * * * *" })
+        {
+            configuration[key] = schedule;
+            configuration.Reload();
+
+            Assert.Equal(CronExpression.Parse(schedule, CronFormat.IncludeSeconds), registration.Jobs[name].Schedule);
+        }
+    }
+
+    private class CustomOptions : SchedulerOptions
+    {
     }
 
     [Fact]

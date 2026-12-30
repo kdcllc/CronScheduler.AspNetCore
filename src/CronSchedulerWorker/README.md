@@ -23,6 +23,12 @@ If you like or are using this project to learn or start your solution, please gi
 
 This application demonstrates how to use scheduled jobs in a .NET Core Worker application. The application leverages the CronScheduler library to manage and execute scheduled tasks. Below are the steps to add and configure scheduled jobs:
 
+### Version 5.0 Features
+
+- Every run has its own dependency injection scope (`UseScopePerRun`, default `true`), so jobs can inject scoped services.
+- `TestJob` implements `IScheduledJobWithContext` and logs the `RunId` and `Trigger` of each run.
+- `OverlapPolicy` (`Skip` by default, `QueueOne`, `Allow`) controls a run that is due while the previous one is active.
+
 ### Job Details
 
 #### TestJob
@@ -71,23 +77,23 @@ This job is a simple test job that logs its execution.
     }
     ```
 
-3. **Register the Job**: In your `Program.cs` or `Startup.cs`, register the job and its options with the scheduler. Additionally, add a custom error processing for internal errors using an unobserved task exception handler.
+3. **Register the Job**: In your `Program.cs`, register the job and its options with the scheduler. Additionally, add a custom error processing for internal errors using an unobserved task exception handler.
 
     ```csharp
     services.AddScheduler(builder =>
     {
         builder.AddJob<MyScheduledJob, MyScheduledJobOptions>();
-    });
 
-    // Add a custom error processing for internal errors
-    builder.AddUnobservedTaskExceptionHandler(sp =>
-    {
-        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("CronJobs");
-        return (sender, args) =>
+        // Add a custom error processing for internal errors
+        builder.AddUnobservedTaskExceptionHandler(sp =>
         {
-            logger?.LogError(args.Exception?.Message);
-            args.SetObserved();
-        };
+            var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("CronJobs");
+            return (sender, args) =>
+            {
+                logger?.LogError(args.Exception?.Message);
+                args.SetObserved();
+            };
+        });
     });
     ```
 
@@ -110,7 +116,9 @@ Below are sample options for configuring the jobs in the `appsettings.json` file
     "TestJob": {
       "RunImmediately": true,
       "CronSchedule": "H/10 * * * * *",
-      "CronJitterSeed": 1207
+      "CronJitterSeed": 1207,
+      "OverlapPolicy": "Skip",
+      "UseScopePerRun": true
     }
   }
 }

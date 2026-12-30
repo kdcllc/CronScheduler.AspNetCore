@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace CronSchedulerWorker;
 
-public class TestJob : IScheduledJob
+public class TestJob : IScheduledJobWithContext
 {
     private readonly TestJobOptions _options;
     private readonly ILogger<TestJob> _logger;
@@ -29,6 +29,14 @@ public class TestJob : IScheduledJob
     }
 
     public string Name { get; } = nameof(TestJob);
+
+    // the scheduler calls this overload for jobs that implement IScheduledJobWithContext.
+    public Task ExecuteAsync(JobExecutionContext context, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("{jobName} run {runId} started by {trigger}", context.JobName, context.RunId, context.Trigger);
+
+        return ExecuteAsync(cancellationToken);
+    }
 
     public async Task ExecuteAsync(CancellationToken cancellationToken)
     {

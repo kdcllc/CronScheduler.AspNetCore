@@ -1,8 +1,9 @@
 ﻿using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CronScheduler.Extensions.Diagnostics;
 using CronScheduler.Extensions.Scheduler;
 
 using Microsoft.Extensions.Hosting;
@@ -14,64 +15,213 @@ namespace CronScheduler.Extensions.Internal;
 /// </summary>
 internal class SchedulerHostedService : BackgroundService
 {
-    private readonly TaskFactory _taskFactory = new TaskFactory(TaskScheduler.Current);
+    private static readonly TimeSpan MaxSleep = TimeSpan.FromSeconds(30);
+
+    // a custom ISchedulerRegistration has no wake signal, so it is polled.
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+
     private readonly ISchedulerRegistration _registrations;
+    private readonly JobRunner _runner;
+    private readonly TimeProvider _timeProvider;
+    private readonly SchedulerControl? _control;
+
+    // the occurrences of paused jobs already counted as skipped; used by the loop only.
+    private readonly Dictionary<string, PausedSkips> _pausedSkips = new Dictionary<string, PausedSkips>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SchedulerHostedService"/> class.
     /// </summary>
-    /// <param name="registrations"></param>
-    public SchedulerHostedService(ISchedulerRegistration registrations)
+    /// <param name="registrations">The registered jobs.</param>
+    /// <param name="runner">The runner that starts and tracks job runs.</param>
+    /// <param name="timeProvider">The clock of the scheduler; the system clock when not provided.</param>
+    /// <param name="control">The pause state and manual runs; no job is paused when not provided.</param>
+    public SchedulerHostedService(
+        ISchedulerRegistration registrations,
+        JobRunner runner,
+        TimeProvider? timeProvider = null,
+        SchedulerControl? control = null)
     {
+        _control = control;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _registrations = registrations ?? throw new ArgumentNullException(nameof(registrations));
+        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner.ExceptionHandler = args => UnobservedTaskException?.Invoke(this, args);
     }
 
     public event EventHandler<UnobservedTaskExceptionEventArgs>? UnobservedTaskException;
 
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        // cancels manual runs, as base.StopAsync does for scheduled ones.
+        _control?.Stop();
+
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+
+        await _runner.WaitForRunsAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var registration = _registrations as SchedulerRegistration;
+
         while (!stoppingToken.IsCancellationRequested)
         {
-            await ExecuteOnceAsync(stoppingToken);
+            // taken before the jobs are read, so a change made during the pass is not lost.
+            var woken = registration?.GetWakeToken() ?? CancellationToken.None;
 
-            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+            ExecuteOnce(stoppingToken);
+
+            // disposing unregisters from the wake token, so nothing accumulates on it between wakes.
+            using var sleep = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, woken);
+
+            try
+            {
+                await DelayAsync(GetSleepTime(registration == null ? PollInterval : MaxSleep), sleep.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+            {
+                // woken. Leaves the thread of the Wake() caller before the next pass.
+                await Task.Yield();
+            }
         }
     }
 
-    private async Task ExecuteOnceAsync(CancellationToken stoppingToken)
+    private bool IsPaused(string jobName)
     {
-        var referenceTime = DateTimeOffset.UtcNow;
+        return _control?.IsPaused(jobName) == true;
+    }
 
-        var scheduledTasks = _registrations.Jobs.Values;
-        var tasksThatShouldRun = scheduledTasks.Where(t => t.ShouldRun(referenceTime)).ToList();
+    private Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+#if NETSTANDARD2_0
+        return _timeProvider.Delay(delay, cancellationToken);
+#else
+        return Task.Delay(delay, _timeProvider, cancellationToken);
+#endif
+    }
 
-        foreach (var taskThatShouldRun in tasksThatShouldRun)
+    private TimeSpan GetSleepTime(TimeSpan limit)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var sleep = limit;
+
+        foreach (var job in _registrations.Jobs)
         {
-            taskThatShouldRun.Increment();
+            var wrapper = job.Value;
 
-#pragma warning disable CA2008 // Do not create tasks without passing a TaskScheduler
-            await _taskFactory.StartNew(
-                async () =>
+            var due = wrapper.NextRunTime;
+
+            if (IsPaused(job.Key))
+            {
+                // a paused job never runs here; the loop wakes for it only to count its skipped occurrences.
+                if (!CronSchedulerInstrumentation.JobSkipped.Enabled)
                 {
-                    try
-                    {
-                        await taskThatShouldRun.ScheduledJob.ExecuteAsync(stoppingToken);
-                    }
-                    catch (Exception ex)
-                    {
-                        var args = new UnobservedTaskExceptionEventArgs(
-                            ex as AggregateException ?? new AggregateException(ex));
+                    continue;
+                }
 
-                        UnobservedTaskException?.Invoke(this, args);
+                if (_pausedSkips.TryGetValue(job.Key, out var skips) && skips.Matches(wrapper))
+                {
+                    due = skips.Next;
+                }
+            }
 
-                        if (!args.Observed)
-                        {
-                            throw;
-                        }
-                    }
-                },
-                stoppingToken);
-#pragma warning restore CA2008 // Do not create tasks without passing a TaskScheduler
+            if (wrapper.LastRunTime != wrapper.NextRunTime && due - now < sleep)
+            {
+                sleep = due - now;
+            }
+        }
+
+        // timers count whole milliseconds; rounding up avoids waking just before the occurrence.
+        return TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(sleep.TotalMilliseconds)));
+    }
+
+    private void ExecuteOnce(CancellationToken stoppingToken)
+    {
+        var referenceTime = _timeProvider.GetUtcNow();
+
+        foreach (var job in _registrations.Jobs)
+        {
+            var wrapper = job.Value;
+
+            if (IsPaused(job.Key))
+            {
+                CountPausedSkips(job.Key, wrapper, referenceTime);
+                continue;
+            }
+
+            _pausedSkips.Remove(job.Key);
+
+            if (!wrapper.ShouldRun(referenceTime))
+            {
+                continue;
+            }
+
+            var scheduledTime = wrapper.NextRunTime;
+            var trigger = wrapper.IsImmediatePending ? JobTrigger.Immediate : JobTrigger.Cron;
+            wrapper.IsImmediatePending = false;
+
+            wrapper.Increment();
+
+            _runner.TryStart(job.Key, wrapper, trigger, scheduledTime, stoppingToken);
+        }
+    }
+
+    // a paused job keeps its NextRunTime, so the occurrences already counted are tracked here.
+    private void CountPausedSkips(string jobName, SchedulerTaskWrapper wrapper, DateTimeOffset referenceTime)
+    {
+        if (!CronSchedulerInstrumentation.JobSkipped.Enabled || !wrapper.ShouldRun(referenceTime))
+        {
+            return;
+        }
+
+        DateTimeOffset next;
+
+        if (_pausedSkips.TryGetValue(jobName, out var skips) && skips.Matches(wrapper))
+        {
+            next = skips.Next;
+        }
+        else
+        {
+            // an immediate run that never started stays due after Resume, so it is not a skip.
+            next = wrapper.IsImmediatePending ? NextAfter(wrapper, wrapper.NextRunTime) : wrapper.NextRunTime;
+        }
+
+        while (next <= referenceTime)
+        {
+            CronSchedulerInstrumentation.RecordSkipped(jobName, CronSchedulerInstrumentation.PausedReason);
+            next = NextAfter(wrapper, next);
+        }
+
+        _pausedSkips[jobName] = new PausedSkips(wrapper, next);
+    }
+
+    private static DateTimeOffset NextAfter(SchedulerTaskWrapper wrapper, DateTimeOffset from)
+    {
+        return wrapper.Schedule.GetNextOccurrence(from, wrapper.TimeZoneInfo) ?? DateTimeOffset.MaxValue;
+    }
+
+    private readonly struct PausedSkips
+    {
+        private readonly SchedulerTaskWrapper _wrapper;
+        private readonly DateTimeOffset _nextRunTime;
+
+        public PausedSkips(SchedulerTaskWrapper wrapper, DateTimeOffset next)
+        {
+            _wrapper = wrapper;
+            _nextRunTime = wrapper.NextRunTime;
+            Next = next;
+        }
+
+        /// <summary>
+        /// Gets the first occurrence not counted yet.
+        /// </summary>
+        public DateTimeOffset Next { get; }
+
+        // false after a reload replaced the job, or after a resume moved its schedule.
+        public bool Matches(SchedulerTaskWrapper wrapper)
+        {
+            return ReferenceEquals(_wrapper, wrapper) && _nextRunTime == wrapper.NextRunTime;
         }
     }
 }

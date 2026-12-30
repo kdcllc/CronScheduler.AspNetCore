@@ -2,9 +2,9 @@
 title: "CronScheduler next version (post-4.0.0) roadmap"
 topic: next-version-roadmap
 date: 2026-12-29
-status: adopted
+status: shipped
 recheck_by: 2027-06-30
-shipped_in: []
+shipped_in: [5.0.0]
 goals: [release-5-0-0]
 supersedes: []
 memory: [20261229T223701Z-60f9e825]

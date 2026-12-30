@@ -11,6 +11,8 @@
 [![Downloads](https://img.shields.io/nuget/dt/CronScheduler.AspNetCore.svg)](https://www.nuget.org/packages/CronScheduler.AspNetCore)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE)
 
+**Documentation:** [kdcllc.github.io/CronScheduler.AspNetCore](https://kdcllc.github.io/CronScheduler.AspNetCore/)
+
 *Preview (prerelease) packages are published to nuget.org. Install the latest preview with `dotnet add package CronScheduler.Extensions --prerelease`.*
 
 ![I Stand With Israel](https://raw.githubusercontent.com/kdcllc/CronScheduler.AspNetCore/master/img/IStandWithIsrael.png)
@@ -33,6 +35,11 @@ But that's not all! We've also introduced **IStartupJob**, allowing for async in
 * Async initialization support for critical processes with `IStartupJob`
 * Deterministic schedule jitter to distribute load across jobs and instances
 * Previous-occurrence lookup for schedule inspection and diagnostics
+* No overlapping runs by default, and a new dependency injection scope for each run
+* Trigger, pause and resume jobs at runtime
+* Startup validation of job configuration
+* Traces and metrics for OpenTelemetry
+* Testable with `TimeProvider`, and ready for Native AOT
 
 **Join the CronScheduler community today and start simplifying your application's scheduling needs!**
 
@@ -40,6 +47,12 @@ But that's not all! We've also introduced **IStartupJob**, allowing for async in
 > **Please refer to [Migration Guide](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/Migration.md) for the upgrade.**
 >
 [![buymeacoffee](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/vyve0og)
+
+## Paid help
+
+Do you need help upgrading, integrating or running CronScheduler in production, such as moving from 4.x to 5.0's new overlap and scope defaults, or running jobs safely in Kubernetes with `IStartupJob`?
+The maintainer, an engineer with more than 25 years of experience, does the work at King David Consulting LLC.
+Use the [contact form](https://kingdavidconsulting.com/contact?utm_source=nuget&utm_medium=readme&utm_campaign=cronscheduler.aspnetcore) or read [SUPPORT.md](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/SUPPORT.md).
 
 ## Give a Star! :star:
 
@@ -58,6 +71,35 @@ If you like or are using this project to learn or start your solution, please gi
 ```bash
     dotnet add package CronScheduler.AspNetCore
 ```
+
+## Quick start
+
+In an ASP.NET Core (`WebApplication`) project, install `CronScheduler.Extensions`, then write and register a job in `Program.cs`. The job's `Name` must match the name it is registered with, by default the class name.
+
+```csharp
+using CronScheduler.Extensions.Scheduler;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScheduler(ctx => ctx.AddJob<ReportJob>());
+
+var app = builder.Build();
+await app.RunAsync();
+
+public class ReportJob : IScheduledJob
+{
+    public string Name => nameof(ReportJob);
+
+    public Task ExecuteAsync(CancellationToken cancellationToken) => Console.Out.WriteLineAsync("ReportJob ran");
+}
+```
+
+Set the schedule in `appsettings.json`. Settings are read from `SchedulerJobs:{jobName}`.
+
+```json
+{ "SchedulerJobs": { "ReportJob": { "CronSchedule": "0 */5 * * * *", "CronTimeZone": "UTC", "RunImmediately": true } } }
+```
+
+See the full [Getting started](https://kdcllc.github.io/CronScheduler.AspNetCore/articles/getting-started.html) article.
 
 ## Cron schedules
 
@@ -113,6 +155,156 @@ var previousRun = job.GetPreviousOccurrence(DateTimeOffset.UtcNow);
 
 The calculation uses the job's configured time zone and does not change scheduler state.
 
+## Overlap policy
+
+`OverlapPolicy` sets what happens when a job is due while its previous run is still active.
+
+- `Skip` (default): the occurrence is dropped.
+- `Allow`: runs overlap. This is the 4.x behavior.
+- `QueueOne`: one run waits and starts when the active run ends.
+
+```json
+{
+  "SchedulerJobs": {
+    "TestJob": {
+      "CronSchedule": "*/10 * * * * *",
+      "OverlapPolicy": "QueueOne"
+    }
+  }
+}
+```
+
+A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
+
+## Scope per run and run context
+
+Each run gets a new dependency injection scope, so a job can take scoped services in its constructor. Set `UseScopePerRun` to `false` to build the job once from the root provider.
+
+The scheduler disposes the job a factory returns. A factory that returns a container-owned singleton must set `UseScopePerRun = false`.
+
+Implement `IScheduledJobWithContext` to get details about each run.
+
+```csharp
+public class ReportJob : IScheduledJobWithContext
+{
+    private readonly ILogger<ReportJob> _logger;
+
+    public ReportJob(ILogger<ReportJob> logger) => _logger = logger;
+
+    public string Name => nameof(ReportJob);
+
+    // the scheduler calls the context overload.
+    public Task ExecuteAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task ExecuteAsync(JobExecutionContext context, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Run {RunId} started by {Trigger}", context.RunId, context.Trigger);
+        return Task.CompletedTask;
+    }
+}
+```
+
+## Trigger, pause and resume jobs
+
+Inject `ISchedulerControl` to control jobs by name.
+
+```csharp
+public class JobAdmin
+{
+    private readonly ISchedulerControl _control;
+
+    public JobAdmin(ISchedulerControl control) => _control = control;
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        _control.Pause("ReportJob");
+
+        // false: unknown job, the overlap policy dropped the run, or the host is stopping.
+        var started = await _control.TriggerAsync("ReportJob", cancellationToken);
+
+        _control.Resume("ReportJob");
+    }
+}
+```
+
+A manual run also works while a job is paused. Paused state is kept in memory only. Missed occurrences are not replayed on resume.
+
+## Startup validation
+
+The host does not start when a job is invalid: an empty or unparsable `CronSchedule`, `H` without a seed, no future occurrence, an unknown `CronTimeZone`, a mismatched job name, or a job that cannot be built. Each `AddJob` job is built once to check it. Turn it off with `ValidateOnStart(false)`.
+
+```csharp
+builder.Services.AddScheduler(ctx =>
+{
+    ctx.ValidateOnStart(false);
+    ctx.AddJob<ReportJob>();
+});
+```
+
+## Telemetry
+
+The library emits traces and metrics under the name `CronScheduler`. Metrics are `cronscheduler.job.duration`, `cronscheduler.job.active`, `cronscheduler.job.start_delay` and `cronscheduler.job.skipped`. The library does not depend on OpenTelemetry. To export, add the OpenTelemetry packages to your app.
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(CronSchedulerDiagnostics.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(CronSchedulerDiagnostics.MeterName));
+```
+
+## Testing with FakeTimeProvider
+
+The scheduler reads time from `TimeProvider`. Register a `FakeTimeProvider` from the `Microsoft.Extensions.TimeProvider.Testing` package to move time in tests.
+
+```csharp
+var time = new FakeTimeProvider();
+
+var builder = Host.CreateApplicationBuilder();
+builder.Services.AddSingleton<TimeProvider>(time);
+builder.Services.AddScheduler(ctx =>
+    ctx.AddJob<ReportJob>(configure: o => o.CronSchedule = "0 * * * *"));
+
+using var host = builder.Build();
+await host.StartAsync();
+
+// runs start in the background, and one advance can come before the scheduler is waiting.
+// repeat the advance, with a short real wait, until your job's own signal arrives.
+time.Advance(TimeSpan.FromHours(1));
+
+await host.StopAsync();
+```
+
+## Native AOT
+
+The `net10.0` build is AOT compatible. `AddJob<TJob>` works as is. For custom options use `AddJobWithBinding` and bind them yourself, with the configuration binding source generator (`EnableConfigurationBindingGenerator`).
+
+```csharp
+builder.Services.AddScheduler(ctx =>
+{
+    ctx.AddJobWithBinding<GreetingJob, GreetingJobOptions>(
+        (options, section) => section.Bind(options));
+});
+
+public class GreetingJobOptions : SchedulerOptions
+{
+    public string Greeting { get; set; } = string.Empty;
+}
+
+public class GreetingJob : IScheduledJob
+{
+    private readonly GreetingJobOptions _options;
+
+    public GreetingJob(IOptionsMonitor<GreetingJobOptions> options) => _options = options.Get(nameof(GreetingJob));
+
+    public string Name => nameof(GreetingJob);
+
+    public Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        Console.WriteLine(_options.Greeting);
+        return Task.CompletedTask;
+    }
+}
+```
+
 ## Demo Applications
 
 - [CronSchedulerWorker](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerWorker) - this example demonstrates how to use `CronScheduler` with new Microsoft .NET Core Workers Template
@@ -134,40 +326,43 @@ This job registration is assuming that the name of the job and options name are 
 2. The complex factory registration of the same cron job with different options
 
 ```csharp
-        services.AddScheduler(ctx =>
-        {
-            var jobName1 = "TestJob1";
+services.AddScheduler(ctx =>
+{
+    foreach (var jobName in new[] { "TestJob1", "TestJob2" })
+    {
+        ctx.AddJob(
+            sp => new NamedJob(jobName, sp.GetRequiredService<ILogger<NamedJob>>()),
+            options =>
+            {
+                options.CronSchedule = "*/5 * * * * *";
+                options.RunImmediately = true;
+            },
+            jobName: jobName);
+    }
+});
 
-            ctx.AddJob(
-                sp =>
-                {
-                    var options = sp.GetRequiredService<IOptionsMonitor<SchedulerOptions>>().Get(jobName1);
-                    return new TestJobDup(options, mockLoggerTestJob.Object);
-                },
-                options =>
-                {
-                    options.CronSchedule = "*/5 * * * * *";
-                    options.RunImmediately = true;
-                },
-                jobName: jobName1);
+// the job name must match the registered name.
+public class NamedJob : IScheduledJob
+{
+    private readonly ILogger<NamedJob> _logger;
 
-            var jobName2 = "TestJob2";
+    public NamedJob(string name, ILogger<NamedJob> logger)
+    {
+        Name = name;
+        _logger = logger;
+    }
 
-            ctx.AddJob(
-                sp =>
-                {
-                    var options = sp.GetRequiredService<IOptionsMonitor<SchedulerOptions>>().Get(jobName2);
-                    return new TestJobDup(options, mockLoggerTestJob.Object);
-                }, options =>
-                {
-                    options.CronSchedule = "*/5 * * * * *";
-                    options.RunImmediately = true;
-                },
-                jobName: jobName2);
-        });
+    public string Name { get; }
+
+    public Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("{Name} is running", Name);
+        return Task.CompletedTask;
+    }
+}
 ```
 
-## Sample code for Singleton Schedule Job and its dependencies
+## Sample code for a scheduled job and its dependencies
 
 ```csharp
     public class TorahQuoteJob : IScheduledJob
@@ -272,7 +467,7 @@ await app.RunAsync();
 ```
 
 
-## `IStartupJobs` to assist with async jobs initialization before the application starts
+## `IStartupJob` to assist with async jobs initialization before the application starts
 
 Startup jobs run against the modern `IHost` abstraction. A common use case is ensuring a database is created and migrated before the application begins serving requests.
 This library makes it possible by simply doing the following:
@@ -294,10 +489,10 @@ await app.RunAsync();
 ```
 ## Background Queues
 
-In some instances of the application the need for queuing of the tasks is required. In order to enable this add the following in `Startup.cs`.
+In some instances of the application the need for queuing of the tasks is required. In order to enable this add the following in `Program.cs`.
 
 ```csharp
-    services.AddBackgroundQueuedService();
+    builder.Services.AddBackgroundQueuedService();
 ```
 
 Then add sample async task to be executed by the Queued Hosted Service.
@@ -319,7 +514,7 @@ Then add sample async task to be executed by the Queued Hosted Service.
             {
                 // run some task
                 await Task.Delay(TimeSpan.FromSeconds(10), token);
-            }});
+            });
         }
     }
 ```
@@ -332,6 +527,18 @@ python3 build/coverage-check.py "TestResults/coverage.cobertura.xml"
 ```
 
 Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% and writes the coverage summary to the job page; pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally.
+
+## Contributing
+
+[Issues](https://github.com/kdcllc/CronScheduler.AspNetCore/issues) and [pull requests](https://github.com/kdcllc/CronScheduler.AspNetCore/pulls) are welcome on GitHub. Before you open a pull request, run these checks locally:
+
+```bash
+dotnet build CronScheduler.sln -c Release
+dotnet test CronScheduler.sln
+dotnet format CronScheduler.sln --verify-no-changes
+```
+
+For coverage, see [Running tests and code coverage](https://github.com/kdcllc/CronScheduler.AspNetCore#running-tests-and-code-coverage).
 
 ## License
 

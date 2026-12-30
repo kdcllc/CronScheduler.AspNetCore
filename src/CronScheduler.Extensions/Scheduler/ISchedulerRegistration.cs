@@ -9,6 +9,9 @@ namespace CronScheduler.Extensions.Scheduler;
 /// </summary>
 public interface ISchedulerRegistration
 {
+    /// <summary>
+    /// Gets the scheduled jobs by name.
+    /// </summary>
     IReadOnlyDictionary<string, SchedulerTaskWrapper> Jobs { get; }
 
     /// <summary>
@@ -17,6 +20,7 @@ public interface ISchedulerRegistration
     /// <param name="jobName">The name of the job.</param>
     /// <param name="job">The instance of the custom job.</param>
     /// <returns></returns>
+    /// <remarks>The instance is run as-is, without a per-run dependency injection scope.</remarks>
     bool AddOrUpdate(string jobName, IScheduledJob job);
 
     /// <summary>
@@ -24,6 +28,7 @@ public interface ISchedulerRegistration
     /// </summary>
     /// <param name="job">The instance of the custom job.</param>
     /// <returns></returns>
+    /// <remarks>The instance is run as-is, without a per-run dependency injection scope.</remarks>
     bool AddOrUpdate(IScheduledJob job);
 
     /// <summary>
@@ -33,6 +38,7 @@ public interface ISchedulerRegistration
     /// <param name="job">The instance of the custom job.</param>
     /// <param name="options">The options to be configured for the named job.</param>
     /// <returns></returns>
+    /// <remarks>The instance is run as-is, without a per-run dependency injection scope.</remarks>
     bool AddOrUpdate(string jobName, IScheduledJob job, SchedulerOptions options);
 
     /// <summary>
@@ -41,6 +47,7 @@ public interface ISchedulerRegistration
     /// <param name="job">The instance of the custom job.</param>
     /// <param name="options"></param>
     /// <returns></returns>
+    /// <remarks>The instance is run as-is, without a per-run dependency injection scope.</remarks>
     bool AddOrUpdate(IScheduledJob job, SchedulerOptions options);
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 using Cronos;
 
@@ -9,6 +10,7 @@ using CronScheduler.Extensions.Scheduler;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -191,11 +193,20 @@ public class SchedulerJitterTests
     }
 
     [Fact]
-    public void H_Schedule_Without_Seed_In_Config_Throws_MissingSeedException_When_Registry_Resolved()
+    public async Task H_Schedule_Without_Seed_In_Config_Fails_Host_Start_Not_Registry_Resolution()
     {
         using var sp = BuildProvider(Settings("H * * * *"));
 
-        Assert.Throws<MissingSeedException>(() => sp.GetRequiredService<ISchedulerRegistration>());
+        var registration = sp.GetRequiredService<ISchedulerRegistration>();
+        Assert.Empty(registration.Jobs);
+
+        // the validator is the first hosted service that AddScheduler registers.
+        var validator = sp.GetServices<IHostedService>().First();
+
+        var ex = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => validator.StartAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("seed", Assert.Single(ex.Failures), StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

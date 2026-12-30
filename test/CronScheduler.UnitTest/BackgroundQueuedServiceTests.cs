@@ -131,16 +131,16 @@ public class BackgroundQueuedServiceTests
     }
 
     [Fact]
-    public async Task OnApplicationStopping_Wait_Disabled_Returns_Without_Entering()
+    public async Task StopAsync_Wait_Disabled_Returns_Without_Entering()
     {
         var context = new BackgroundTaskContext();
         context.RegisterTask(); // outstanding work that would block if waiting were enabled
         var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        _ = CreateService(queue, context, lifetime, logs, enableWait: false);
+        var service = CreateService(queue, context, lifetime, logs, enableWait: false);
 
-        await Task.Run(lifetime.Stop, TestContext.Current.CancellationToken)
+        await service.StopAsync(CancellationToken.None)
             .WaitAsync(PollTimeout, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(logs.Entries, e => e.Message.Contains("is entered"));
@@ -148,16 +148,16 @@ public class BackgroundQueuedServiceTests
     }
 
     [Fact]
-    public async Task OnApplicationStopping_Wait_Enabled_Waits_Until_Context_Complete()
+    public async Task StopAsync_Wait_Enabled_Waits_Until_Context_Complete()
     {
         var context = new BackgroundTaskContext();
         context.RegisterTask();
         var queue = new BackgroundTaskQueue(context);
         var logs = new CapturingLogger<QueuedHostedService>();
         using var lifetime = new LifetimeStub();
-        _ = CreateService(queue, context, lifetime, logs, enableWait: true, waitTimeout: TimeSpan.FromMilliseconds(50));
+        var service = CreateService(queue, context, lifetime, logs, enableWait: true, waitTimeout: TimeSpan.FromMilliseconds(50));
 
-        var stopping = Task.Run(lifetime.Stop, TestContext.Current.CancellationToken);
+        var stopping = service.StopAsync(CancellationToken.None);
 
         await WaitUntilAsync(() => logs.Entries.Any(e => e.Message.Contains("is waiting")));
         Assert.False(stopping.IsCompleted);
@@ -318,11 +318,6 @@ public class BackgroundQueuedServiceTests
         }
 
         public Mock<IHostApplicationLifetime> Mock { get; } = new();
-
-        public void Stop()
-        {
-            _stopping.Cancel();
-        }
 
         public void Dispose()
         {

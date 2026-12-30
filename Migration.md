@@ -2,6 +2,128 @@
 
 This document provide with direction for migration between different version of the library.
 
+## Migration from 4.x → 5.0
+
+`IScheduledJob` did not change, so existing jobs still compile. Some defaults and behaviors did change. Job settings below can be set in configuration (`SchedulerJobs:{jobName}`) or with `configure`.
+
+### Overlapping runs are skipped by default
+
+- What changed: `SchedulerOptions.OverlapPolicy` defaults to `Skip`. A due occurrence is dropped while a run of the same job is active.
+- Why: 4.x started a second copy of a slow job.
+- Opt out: `OverlapPolicy = Allow` (4.x behavior). `QueueOne` keeps one pending run.
+
+```csharp
+ctx.AddJob<TestJob>(configure: o => o.OverlapPolicy = OverlapPolicy.Allow);
+```
+
+### Each run gets its own DI scope
+
+- What changed: `SchedulerOptions.UseScopePerRun` defaults to `true`. A job added with `AddJob` is built again for each run.
+- Why: scoped services, such as a `DbContext`, now work in jobs.
+- Opt out: `UseScopePerRun = false`. The job is built once from the root provider, as in 4.x. Do this if the job keeps state in fields.
+
+```csharp
+ctx.AddJob<TestJob>(configure: o => o.UseScopePerRun = false);
+```
+
+### The scheduler disposes factory results
+
+- What changed: the scheduler disposes the job a factory returns. It does this after each run, or once at host disposal when `UseScopePerRun = false`. Startup validation also disposes the instance it builds when `UseScopePerRun = true`.
+- Why: DI does not know about objects a factory creates.
+- Opt out: a factory that returns a container-owned singleton must use `UseScopePerRun = false`. Without it, startup validation disposes the singleton before its first run. With `ValidateOnStart(false)`, the scheduler disposes it after its first run and after every later run.
+
+```csharp
+ctx.AddJob(
+    sp => sp.GetRequiredService<MySingletonJob>(),
+    o => o.UseScopePerRun = false);
+```
+
+### Invalid jobs fail startup
+
+- What changed: the host does not start when a job is invalid. Invalid means: an unparsable `CronSchedule`, `H` without `CronJitterSeed`, no future occurrence, an unknown `CronTimeZone`, a job `Name` that differs from the registered name, or a job that cannot be built. All errors are listed in one exception. 4.x ran a job with an unknown time zone in local time.
+- Why: a bad job should not be silent.
+- Opt out: `ValidateOnStart(false)`.
+
+```csharp
+services.AddScheduler(ctx =>
+{
+    ctx.ValidateOnStart(false);
+    ctx.AddJob<TestJob>();
+});
+```
+
+### An empty CronSchedule fails startup
+
+- What changed: an empty `CronSchedule` is a startup error. 4.x logged a warning and skipped the job.
+- Why: a missing schedule is usually a configuration mistake.
+- Opt out: `ValidateOnStart(false)` keeps the 4.x behavior. Use it if you disable jobs with an empty schedule.
+
+### Startup validation builds each job once
+
+- What changed: each job added with `AddJob` is constructed once during host start.
+- Why: construction errors show up at startup.
+- Opt out: `ValidateOnStart(false)`. Keep side effects out of job constructors.
+
+### Missed occurrences are not replayed
+
+- What changed: a scheduler that falls behind, or sees the clock jump forward, runs the job at most once. Then the normal schedule resumes.
+- Why: 4.x replayed missed runs in a burst.
+- Opt out: none.
+
+### RunImmediately applies only once
+
+- What changed: `RunImmediately` applies on the first registration only. It does not run again on configuration reload or on `AddOrUpdate` of an existing name.
+- Why: a reload or a repeated call started extra runs.
+- Replacement: call `ISchedulerControl.TriggerAsync(jobName)`.
+
+### AddJob no longer registers IScheduledJob
+
+- What changed: `AddJob` does not add an `IScheduledJob` service. `GetServices<IScheduledJob>()` no longer returns these jobs.
+- Why: each run builds its own job.
+- Replacement: use `ISchedulerRegistration.Jobs`.
+
+```csharp
+var jobs = services.GetRequiredService<ISchedulerRegistration>().Jobs;
+```
+
+`SchedulerTaskWrapper.ScheduledJob` is now a scheduler-owned proxy for these jobs. Do not cast it to your job type. An `IScheduledJob` you register yourself is still scheduled and runs unscoped. If it has the same name as an `AddJob` job, it is skipped and a Warning is logged.
+
+### Native AOT annotations on generic options
+
+- What changed: on `net10.0`, `AddJob<TJob, TJobOptions>` (both overloads) and `AddSchedulerJob<TJob, TJobOptions>` carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`. Trimmed and AOT apps get warnings.
+- Why: these methods bind options with reflection.
+- Replacement: `AddJobWithBinding`. Apps that are not trimmed need no change.
+
+```csharp
+ctx.AddJobWithBinding<TestJob, TestJobOptions>((options, section) => section.Bind(options));
+```
+
+Precedence differs. With `AddJob<TJob, TJobOptions>` configuration wins over `configure`. With `AddJobWithBinding` the options are bound first, then `configure` is applied, so `configure` wins.
+
+### Bet.Extensions.Options was removed
+
+- What changed: the library no longer depends on `Bet.Extensions.Options`.
+- Why: it is not needed and blocked Native AOT.
+- Replacement: if your app uses its types, such as `AddChangeTokenOptions`, add the package yourself.
+
+### Background queue shutdown
+
+- What changed: with `applicationOnStopWaitForTasksToComplete: true`, `StopAsync` waits for queued items without blocking a thread. The host shutdown timeout ends the wait.
+- Why: the old `Thread.Sleep` loop could hang shutdown.
+- Replacement: raise `HostOptions.ShutdownTimeout` if items need more time.
+
+### A custom background queue is kept
+
+- What changed: `IBackgroundTaskQueue` is registered with `TryAddSingleton`. A queue you register before `AddBackgroundQueuedService` is used.
+- Why: the library should not replace your registration.
+- Replacement: remove your registration to use the built-in queue. A custom queue with the wait enabled should report each queued item through `BackgroundTaskContext.RegisterTask`. Without it, the count of outstanding items only goes down. A stop before any item finishes does not wait for queued items; it cancels the token of the running item and waits for it to exit, up to the shutdown timeout. After an item has finished, every stop waits the full shutdown timeout.
+
+### Other behavior changes
+
+- A job that is due exactly now runs.
+- A reload to an invalid or empty expression keeps the old schedule. A reload to a valid expression with no future occurrence removes the schedule.
+- A job's `OperationCanceledException` at shutdown is logged at Error.
+
 ## Migration from 3.x to 4.x
 
 - New `net10.0` target. Library target frameworks are now `net10.0` and `netstandard2.0`.

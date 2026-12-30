@@ -23,6 +23,14 @@ If you like or are using this project to learn or start your solution, please gi
 
 This application demonstrates how to use scheduled jobs in an ASP.NET Core web application. The application leverages the CronScheduler library to manage and execute scheduled tasks. Below are the steps to add and configure scheduled jobs:
 
+### Version 5.0 Features
+
+- `UserJob` injects the scoped `UserService` directly: every run has its own scope (`UseScopePerRun`, default `true`).
+- `TorahQuoteJob` implements `IScheduledJobWithContext` and logs the `RunId` and `Trigger` of each run.
+- `OverlapPolicy` (`Skip`, `QueueOne`, `Allow`) controls a run that is due while the previous one is active.
+- In Development only, `POST /jobs/{name}/trigger`, `/pause` and `/resume` control jobs through `ISchedulerControl`. The trigger endpoint returns 202 when the run is started or queued, 404 for an unknown job name, and 409 when the run is dropped, for example when `Skip` finds a run already active.
+- OpenTelemetry writes the `CronScheduler` traces and metrics to the console.
+
 ### Job Details
 
 #### SeedDatabaseStartupJob
@@ -83,23 +91,23 @@ This job retrieves a random verse from the Torah and updates the current verses 
     }
     ```
 
-3. **Register the Job**: In your `Program.cs` or `Startup.cs`, register the job and its options with the scheduler. Additionally, add a custom error processing for internal errors using an unobserved task exception handler.
+3. **Register the Job**: In your `Program.cs`, register the job and its options with the scheduler. Additionally, add a custom error processing for internal errors using an unobserved task exception handler.
 
     ```csharp
-    services.AddScheduler(builder =>
+    builder.Services.AddScheduler(builder =>
     {
         builder.AddJob<MyScheduledJob, MyScheduledJobOptions>();
-    });
 
-    // Add a custom error processing for internal errors
-    builder.AddUnobservedTaskExceptionHandler(sp =>
-    {
-        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("CronJobs");
-        return (sender, args) =>
+        // Add a custom error processing for internal errors
+        builder.AddUnobservedTaskExceptionHandler(sp =>
         {
-            logger?.LogError(args.Exception?.Message);
-            args.SetObserved();
-        };
+            var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("CronJobs");
+            return (sender, args) =>
+            {
+                logger?.LogError(args.Exception?.Message);
+                args.SetObserved();
+            };
+        });
     });
     ```
 
@@ -137,7 +145,9 @@ Below are sample options for configuring the jobs in the `appsettings.json` file
       "RunImmediately": true,
       "CronSchedule": "H 9 * * *",
       "CronJitterSeed": 1207,
-      "ClaimName": "TestClaim"
+      "ClaimName": "TestClaim",
+      "OverlapPolicy": "QueueOne",
+      "UseScopePerRun": true
     }
   }
 }

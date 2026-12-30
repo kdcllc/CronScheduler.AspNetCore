@@ -1,0 +1,67 @@
+# Build the DocFX documentation site and publish it to GitHub Pages
+# (https://kdcllc.github.io/CronScheduler.AspNetCore/).
+#
+#   push to master   -> build the site, then deploy it to GitHub Pages.
+#   pull request     -> build only, as a check; never deploys.
+#   manual run       -> build only.
+#
+# One-time owner setup: in Settings > Pages, set Source to "GitHub Actions".
+# No secrets are needed; deployment uses the GitHub OIDC token.
+name: pages
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'src/**'
+      - '.config/dotnet-tools.json'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Build site
+        run: dotnet docfx docs/docfx.json
+
+      - name: Upload site artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/_site
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 
 using CronScheduler.Extensions.Internal;
@@ -82,7 +83,11 @@ public static class SchedulerServiceCollectionExtensions
     /// <param name="sectionName">The section name of the configuration for the job.</param>
     /// <param name="jobName">The name for the schedule job.</param>
     /// <returns></returns>
-    public static IServiceCollection AddSchedulerJob<TJob, TJobOptions>(
+#if NET
+    [RequiresUnreferencedCode(SchedulerBuilder.ReflectionBindingMessage)]
+    [RequiresDynamicCode(SchedulerBuilder.ReflectionBindingMessage)]
+#endif
+    public static IServiceCollection AddSchedulerJob<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TJob, TJobOptions>(
         this IServiceCollection services,
         Action<TJobOptions>? configure = default,
         string sectionName = "SchedulerJobs",
@@ -111,14 +116,31 @@ public static class SchedulerServiceCollectionExtensions
         IServiceCollection services,
         Func<IServiceProvider, EventHandler<UnobservedTaskExceptionEventArgs>?> createUnobservedTaskExceptionHandler)
     {
+        services.TryAddSingleton(TimeProvider.System);
+
         services.TryAddSingleton<ISchedulerRegistration, SchedulerRegistration>();
+
+        services.TryAddSingleton<JobRunner>();
+
+        services.TryAddSingleton<SchedulerControl>();
+        services.TryAddSingleton<ISchedulerControl>(sp => sp.GetRequiredService<SchedulerControl>());
+
+        // an explicit SchedulerBuilder.ValidateOnStart call wins over this default.
+        services.TryAddSingleton(new SchedulerValidationSettings(true));
+
+        // must be registered before the scheduler, so it starts first.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SchedulerValidator>());
 
         // should prevent from double registrations.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, SchedulerHostedService>(sp =>
         {
             var registry = sp.GetRequiredService<ISchedulerRegistration>();
 
-            var instance = new SchedulerHostedService(registry);
+            var instance = new SchedulerHostedService(
+                registry,
+                sp.GetRequiredService<JobRunner>(),
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<SchedulerControl>());
 
             var unobservedTaskExceptionHandler = createUnobservedTaskExceptionHandler(sp);
             if (unobservedTaskExceptionHandler != null)
