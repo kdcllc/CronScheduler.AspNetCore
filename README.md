@@ -174,7 +174,7 @@ The calculation uses the job's configured time zone and does not change schedule
 }
 ```
 
-A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
+A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). A reload that cannot be applied keeps the previous schedule and logs an error: an empty or invalid expression, an unknown `CronTimeZone`, or a configuration value that cannot be bound, such as an unknown `OverlapPolicy`. Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
 
 ## Scope per run and run context
 

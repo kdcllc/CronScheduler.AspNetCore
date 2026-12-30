@@ -216,9 +216,10 @@ public class SchedulerJitterTests
     [InlineData(13, false, 12)]
     public void GetPreviousOccurrence_Respects_Inclusive_Flag(int fromHour, bool inclusive, int expectedHour)
     {
+        using var loggerFactory = new LoggerFactory();
         var wrapper = new SchedulerTaskWrapper(
             CronExpression.Parse("0 */2 * * *"),
-            new TestJob(new LoggerFactory().CreateLogger<TestJob>()),
+            new TestJob(loggerFactory.CreateLogger<TestJob>()),
             new DateTimeOffset(2026, 1, 1, 14, 0, 0, TimeSpan.Zero),
             TimeZoneInfo.Utc);
 
@@ -232,9 +233,10 @@ public class SchedulerJitterTests
     [Fact]
     public void GetPreviousOccurrence_Defaults_To_Exclusive()
     {
+        using var loggerFactory = new LoggerFactory();
         var wrapper = new SchedulerTaskWrapper(
             CronExpression.Parse("0 */2 * * *"),
-            new TestJob(new LoggerFactory().CreateLogger<TestJob>()),
+            new TestJob(loggerFactory.CreateLogger<TestJob>()),
             new DateTimeOffset(2026, 1, 1, 14, 0, 0, TimeSpan.Zero),
             TimeZoneInfo.Utc);
 

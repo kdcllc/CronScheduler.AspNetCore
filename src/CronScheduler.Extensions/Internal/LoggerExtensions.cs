@@ -5,13 +5,6 @@ namespace Microsoft.Extensions.Logging;
 internal static partial class LoggerExtensions
 {
     [LoggerMessage(
-        EventId = 100,
-        EventName = "UnhandledException",
-        Level = LogLevel.Error,
-        Message = "An unhandled exception has occurred while executing custom task: {jobName}.")]
-    public static partial void UnhandledException(this ILogger logger, string jobName, Exception exception);
-
-    [LoggerMessage(
         EventId = 101,
         EventName = "JobNotRunning",
         Level = LogLevel.Warning,

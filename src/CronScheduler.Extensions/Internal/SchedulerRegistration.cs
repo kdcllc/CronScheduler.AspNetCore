@@ -22,6 +22,13 @@ internal class SchedulerRegistration : ISchedulerRegistration
     private readonly ConcurrentDictionary<string, SchedulerTaskWrapper> _wrappedJobs = new ConcurrentDictionary<string, SchedulerTaskWrapper>();
     private readonly ConcurrentDictionary<string, string[]> _scheduleFailures = new ConcurrentDictionary<string, string[]>();
     private readonly TimeProvider _timeProvider;
+
+    // the names that had a schedule at least once since their last Remove; only they skip RunImmediately.
+    private readonly ConcurrentDictionary<string, bool> _everScheduled = new ConcurrentDictionary<string, bool>();
+    private readonly object _wakeGate = new object();
+
+    // makes the read of a pending immediate run and the publish of its replacement wrapper one step.
+    private readonly object _publishGate = new object();
     private CancellationTokenSource _wake = new CancellationTokenSource();
 
     public SchedulerRegistration(
@@ -120,6 +127,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
     public bool Remove(string jobName)
     {
         _scheduleFailures.TryRemove(jobName, out _);
+        _everScheduled.TryRemove(jobName, out _);
 
         var removed = _jobs.TryRemove(jobName, out _)
             && _wrappedJobs.TryRemove(jobName, out _);
@@ -135,8 +143,17 @@ internal class SchedulerRegistration : ISchedulerRegistration
     /// </summary>
     internal void Wake()
     {
-        // not disposed: the loop may still be linking to its token, and it holds no timer.
-        Interlocked.Exchange(ref _wake, new CancellationTokenSource()).Cancel();
+        CancellationTokenSource previous;
+
+        lock (_wakeGate)
+        {
+            previous = _wake;
+            _wake = new CancellationTokenSource();
+        }
+
+        // no longer reachable by GetWakeToken; a token read before stays canceled after the dispose.
+        previous.Cancel();
+        previous.Dispose();
     }
 
     /// <summary>
@@ -144,7 +161,35 @@ internal class SchedulerRegistration : ISchedulerRegistration
     /// </summary>
     internal CancellationToken GetWakeToken()
     {
-        return Volatile.Read(ref _wake).Token;
+        lock (_wakeGate)
+        {
+            return _wake.Token;
+        }
+    }
+
+    /// <summary>
+    /// Makes the immediate run of a rejected start due again, on the wrapper the job has now:
+    /// an options reload may have replaced <paramref name="rejected"/>.
+    /// </summary>
+    internal void RestoreImmediate(string jobName, SchedulerTaskWrapper rejected, DateTimeOffset scheduledTime)
+    {
+        // the caller holds the job's state gate; no state gate is ever taken while _publishGate is held.
+        lock (_publishGate)
+        {
+            var wrapper = _wrappedJobs.TryGetValue(jobName, out var current) ? current : rejected;
+
+            wrapper.IsImmediatePending = true;
+            wrapper.NextRunTime = scheduledTime;
+            wrapper.LastRunTime = default;
+        }
+    }
+
+    /// <summary>
+    /// Logs that the schedule of a running job has no occurrence left.
+    /// </summary>
+    internal void LogNoFutureOccurrence(string jobName, SchedulerTaskWrapper wrapper)
+    {
+        _logger.NoFutureOccurrence(jobName, wrapper.Schedule.ToString());
     }
 
     private void Register(string name, IScheduledJob job, bool deferFailures)
@@ -172,11 +217,27 @@ internal class SchedulerRegistration : ISchedulerRegistration
             return;
         }
 
+        // a running schedule is not moved to local time because of an unknown zone.
+        if (!string.IsNullOrEmpty(options.CronTimeZone) && _wrappedJobs.ContainsKey(name))
+        {
+            try
+            {
+                TimeZoneInfo.FindSystemTimeZoneById(options.CronTimeZone);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger.TimeZoneParseFailure(name, options.CronTimeZone, ex);
+                _logger.ScheduleReloadFailed(name, options.CronSchedule, ex);
+
+                return;
+            }
+        }
+
         try
         {
             AddJob(name, job, options);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // never throw out of the OnChange callback; the previous schedule stays.
             _logger.ScheduleReloadFailed(name, options.CronSchedule, ex);
@@ -185,17 +246,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
     private bool AddJob(string name, IScheduledJob job, SchedulerOptions options)
     {
-        var isFirstRegistration = _jobs.TryAdd(name, job);
-
-        if (!isFirstRegistration)
-        {
-            _jobs[name] = job;
-        }
-
-        // a first-registration immediate run that has not started yet survives an update.
-        var runImmediately = isFirstRegistration
-            ? options.RunImmediately
-            : _wrappedJobs.TryGetValue(name, out var previous) && previous.IsImmediatePending;
+        _jobs[name] = job;
 
         // set before Create, which may throw.
         if (job is DescriptorJob descriptorJob)
@@ -205,10 +256,11 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
         var failures = new List<string>();
         SchedulerTaskWrapper? wrapped;
+        DateTimeOffset currentTimeUtc;
 
         try
         {
-            wrapped = Create(name, job, options, runImmediately, failures);
+            wrapped = Create(name, job, options, failures, out currentTimeUtc);
         }
         catch (Exception ex)
         {
@@ -228,25 +280,42 @@ internal class SchedulerRegistration : ISchedulerRegistration
             }
         }
 
-        if (wrapped != null)
+        if (wrapped == null)
         {
-            _wrappedJobs.AddOrUpdate(name, wrapped, (n, v) => wrapped);
-            Wake();
-
-            return true;
+            return false;
         }
 
-        return false;
+        lock (_publishGate)
+        {
+            // a first immediate run that has not started yet survives an update. Read here, not before
+            // Create, so a run restored in the meantime is not lost.
+            var runImmediately = _everScheduled.ContainsKey(name)
+                ? _wrappedJobs.TryGetValue(name, out var previous) && previous.IsImmediatePending
+                : options.RunImmediately;
+
+            if (runImmediately)
+            {
+                wrapped.NextRunTime = currentTimeUtc;
+                wrapped.IsImmediatePending = true;
+            }
+
+            _wrappedJobs[name] = wrapped;
+            _everScheduled[name] = true;
+        }
+
+        Wake();
+
+        return true;
     }
 
     private SchedulerTaskWrapper? Create(
         string jobName,
         IScheduledJob job,
         SchedulerOptions options,
-        bool runImmediately,
-        List<string> failures)
+        List<string> failures,
+        out DateTimeOffset currentTimeUtc)
     {
-        var currentTimeUtc = _timeProvider.GetUtcNow();
+        currentTimeUtc = _timeProvider.GetUtcNow();
         var timeZone = TimeZoneInfo.Local;
 
         if (!string.IsNullOrEmpty(options.CronTimeZone))
@@ -255,7 +324,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
             {
                 timeZone = TimeZoneInfo.FindSystemTimeZoneById(options.CronTimeZone);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 _logger.TimeZoneParseFailure(jobName, options.CronTimeZone, ex);
                 timeZone = TimeZoneInfo.Local;
@@ -293,12 +362,9 @@ internal class SchedulerRegistration : ISchedulerRegistration
             return null;
         }
 
-        var nextRunTime = runImmediately ? currentTimeUtc : nextOccurrence.Value;
-
-        return new SchedulerTaskWrapper(crontabSchedule, job, nextRunTime, timeZone, _timeProvider)
+        return new SchedulerTaskWrapper(crontabSchedule, job, nextOccurrence.Value, timeZone, _timeProvider)
         {
-            OverlapPolicy = options.OverlapPolicy,
-            IsImmediatePending = runImmediately
+            OverlapPolicy = options.OverlapPolicy
         };
     }
 }

@@ -88,4 +88,4 @@ The host does not start when a job is invalid: an empty or unparsable `CronSched
 
 A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
 
-A reload to an empty or invalid expression keeps the old schedule. A reload to a valid expression with no future occurrence removes the schedule.
+A reload to an empty or invalid expression keeps the old schedule. A reload with an unknown `CronTimeZone` also keeps the previous schedule and logs an error; a job that started with an unknown zone (`ValidateOnStart(false)`) rejects reloads until the zone is fixed. A reload with a configuration value that cannot be bound, such as an unknown `OverlapPolicy`, also keeps the previous schedule and logs an error. A reload to a valid expression with no future occurrence removes the schedule.

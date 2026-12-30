@@ -28,7 +28,7 @@ This application demonstrates how to use scheduled jobs in an ASP.NET Core web a
 - `UserJob` injects the scoped `UserService` directly: every run has its own scope (`UseScopePerRun`, default `true`).
 - `TorahQuoteJob` implements `IScheduledJobWithContext` and logs the `RunId` and `Trigger` of each run.
 - `OverlapPolicy` (`Skip`, `QueueOne`, `Allow`) controls a run that is due while the previous one is active.
-- In Development only, `POST /jobs/{name}/trigger`, `/pause` and `/resume` control jobs through `ISchedulerControl`. The trigger endpoint returns 202 when the run is started or queued, 404 for an unknown job name, and 409 when the run is dropped, for example when `Skip` finds a run already active.
+- In Development only, `POST /jobs/{name}/trigger`, `/pause` and `/resume` control jobs through `ISchedulerControl`. The trigger endpoint returns 202 when the run is started or queued, 404 for an unknown job name, and 409 when the run is dropped, for example when `Skip` finds a run already active, the `QueueOne` pending slot is full, or the host is stopping.
 - OpenTelemetry writes the `CronScheduler` traces and metrics to the console.
 
 ### Job Details

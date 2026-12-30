@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -18,6 +20,9 @@ jobs:
 
       - name: Restore dependencies
         run: dotnet restore CronScheduler.sln
+
+      - name: Verify formatting
+        run: dotnet format CronScheduler.sln --verify-no-changes --no-restore
 
       - name: Build
         run: dotnet build CronScheduler.sln -c Release --no-restore

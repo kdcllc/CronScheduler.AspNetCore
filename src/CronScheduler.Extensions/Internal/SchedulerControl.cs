@@ -66,6 +66,14 @@ internal sealed class SchedulerControl : ISchedulerControl
 
             _paused[jobName] = true;
 
+            // a Remove that ran in between has already cleared the paused state, so don't leave a stale entry.
+            if (!_registrations.Jobs.ContainsKey(jobName))
+            {
+                _paused.TryRemove(jobName, out _);
+
+                return false;
+            }
+
             // inside the gate, so a concurrent Resume cannot come between the two.
             _runner.DropPendingOnPause(jobName);
         }
@@ -79,22 +87,16 @@ internal sealed class SchedulerControl : ISchedulerControl
     {
         lock (_gate)
         {
-            if (!_registrations.Jobs.TryGetValue(jobName, out var wrapper))
+            if (!_registrations.Jobs.ContainsKey(jobName))
             {
                 return false;
             }
 
             if (_paused.ContainsKey(jobName))
             {
-                // an immediate run that never started stays due; missed occurrences are not replayed.
-                if (!wrapper.IsImmediatePending)
-                {
-                    wrapper.NextRunTime = wrapper.Schedule.GetNextOccurrence(_timeProvider.GetUtcNow(), wrapper.TimeZoneInfo)
-                        ?? DateTimeOffset.MaxValue;
-                }
-
-                // removed after NextRunTime is set, so the loop never sees the old time.
-                _paused.TryRemove(jobName, out _);
+                // lock order as in Pause: _gate, then the job's state gate. A paused start that restores
+                // an immediate run comes either before the flag is read or after NextRunTime is written.
+                _runner.WithStateGate(jobName, () => ResumeSchedule(jobName));
             }
         }
 
@@ -114,6 +116,20 @@ internal sealed class SchedulerControl : ISchedulerControl
     internal void Stop()
     {
         _stopping.Cancel();
+    }
+
+    private void ResumeSchedule(string jobName)
+    {
+        // read again here: a reload may have replaced the wrapper.
+        if (_registrations.Jobs.TryGetValue(jobName, out var wrapper) && !wrapper.IsImmediatePending)
+        {
+            // an immediate run that never started stays due; missed occurrences are not replayed.
+            wrapper.NextRunTime = wrapper.Schedule.GetNextOccurrence(_timeProvider.GetUtcNow(), wrapper.TimeZoneInfo)
+                ?? DateTimeOffset.MaxValue;
+        }
+
+        // removed after NextRunTime is set, so the loop never sees the old time.
+        _paused.TryRemove(jobName, out _);
     }
 
     private void Wake()

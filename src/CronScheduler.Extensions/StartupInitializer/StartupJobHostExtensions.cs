@@ -19,6 +19,6 @@ public static class StartupJobHostExtensions
     {
         using var scope = host.Services.CreateScope();
         var jobInitializer = scope.ServiceProvider.GetRequiredService<StartupJobInitializer>();
-        await jobInitializer.StartJobsAsync(cancellationToken);
+        await jobInitializer.StartJobsAsync(cancellationToken).ConfigureAwait(false);
     }
 }

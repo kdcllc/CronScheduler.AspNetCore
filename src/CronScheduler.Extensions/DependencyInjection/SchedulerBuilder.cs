@@ -132,7 +132,7 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <param name="factory">The factory to register the job with.</param>
         /// <param name="configure">
         /// The action to configure custom options.
-        /// This will override the what is in <see cref="IConfiguration"/> providers.
+        /// Applied before configuration is bound; values in <see cref="IConfiguration"/> win.
         /// </param>
         /// <param name="sectionName">The section name for the configurations.</param>
         /// <param name="jobName">The name of the job.</param>
@@ -172,7 +172,7 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <typeparam name="TJobOptions">The options for the job.</typeparam>
         /// <param name="configure">
         /// The action to configure custom options.
-        /// This will override the what is in <see cref="IConfiguration"/> providers.
+        /// Applied before configuration is bound; values in <see cref="IConfiguration"/> win.
         /// </param>
         /// <param name="sectionName"></param>
         /// <param name="jobName">The name of the job, use this for options as well.</param>

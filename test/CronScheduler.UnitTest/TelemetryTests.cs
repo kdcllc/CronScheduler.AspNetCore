@@ -73,6 +73,61 @@ public class TelemetryTests
         await h.AdvanceUntilAsync(() => telemetry.Values("cronscheduler.job.skipped").Count(m => (string?)m.Tags["reason"] == "paused") == 2, "two paused skips");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Pending_Run_Span_Is_Parented_To_The_Activity_That_Queued_It(bool queuedWithParent)
+    {
+        var job = new ProbeJob();
+        job.Block();
+        using var telemetry = new Telemetry(job.Name);
+        await using var h = SchedulerHarness.Create(Instance(job, Cron("0 0 * * *", o => o.OverlapPolicy = OverlapPolicy.QueueOne)));
+        var ambient = System.Diagnostics.Activity.Current;
+        System.Diagnostics.Activity.Current = null;
+
+        using var first = new System.Diagnostics.Activity("first");
+        first.Start();
+        Assert.True(await h.Control.TriggerAsync(job.Name, TestContext.Current.CancellationToken));
+        first.Stop();
+        await UntilAsync(() => job.Runs == 1);
+
+        using var second = queuedWithParent ? new System.Diagnostics.Activity("second") : null;
+        second?.Start();
+        Assert.True(await h.Control.TriggerAsync(job.Name, TestContext.Current.CancellationToken));
+        second?.Stop();
+        System.Diagnostics.Activity.Current = ambient;
+
+        job.Release();
+        await UntilAsync(() => telemetry.Activities.Count == 2, "both run activities to stop");
+
+        var runs = telemetry.Activities.ToArray();
+        Assert.Equal(first.SpanId, runs[0].ParentSpanId);
+        Assert.Equal(second?.SpanId ?? default, runs[1].ParentSpanId);
+
+        if (second != null)
+        {
+            Assert.Equal(second.TraceId, runs[1].TraceId);
+        }
+    }
+
+    [Theory]
+    [InlineData(JobTrigger.Cron, 1)]
+    [InlineData(JobTrigger.Immediate, 0)]
+    public async Task Rejected_Start_Of_A_Paused_Job_Counts_Only_A_Cron_Skip(JobTrigger trigger, int skips)
+    {
+        var job = new ProbeJob();
+        using var telemetry = new Telemetry(job.Name);
+        await using var h = SchedulerHarness.Create(Instance(job));
+        var runner = h.Services.GetRequiredService<JobRunner>();
+        Assert.True(h.Control.Pause(job.Name));
+
+        Assert.False(runner.TryStart(job.Name, h.Registration.Jobs[job.Name], trigger, h.Time.GetUtcNow(), CancellationToken.None));
+
+        var skipped = telemetry.Values("cronscheduler.job.skipped");
+        Assert.Equal(skips, skipped.Length);
+        Assert.All(skipped, m => Assert.Equal("paused", m.Tags["reason"]));
+    }
+
     [Fact]
     public async Task Failing_Startup_Job_Marks_Its_Activity_As_Error()
     {

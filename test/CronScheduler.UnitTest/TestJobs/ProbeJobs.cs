@@ -70,10 +70,16 @@ public sealed class ProbeJob : IScheduledJobWithContext
 
     private static void InterlockedMax(ref int target, int value)
     {
-        int current;
-        while (value > (current = Volatile.Read(ref target))
-            && Interlocked.CompareExchange(ref target, value, current) != current)
+        var current = Volatile.Read(ref target);
+        while (value > current)
         {
+            var observed = Interlocked.CompareExchange(ref target, value, current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
         }
     }
 

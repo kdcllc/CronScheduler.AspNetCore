@@ -54,6 +54,37 @@ public class ShutdownTests
     }
 
     [Fact]
+    public async Task StopAsync_Cancels_And_Awaits_Runs_When_The_Control_Stop_Throws()
+    {
+        var scheduled = new ProbeJob();
+        scheduled.Block();
+        var manual = new ThrowingCancelJob();
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            Instance(scheduled)(s);
+            s.AddSingleton<IScheduledJob>(manual);
+            s.Configure<SchedulerOptions>(manual.Name, Cron("0 0 * * *"));
+        });
+        await h.StartAsync();
+        await h.AdvanceUntilAsync(() => scheduled.Runs == 1);
+        Assert.True(await h.Control.TriggerAsync(manual.Name, TestContext.Current.CancellationToken));
+        await manual.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var service = h.Services.GetServices<IHostedService>().OfType<SchedulerHostedService>().Single();
+
+        var stopping = service.StopAsync(CancellationToken.None);
+        await SettleAsync();
+        Assert.False(stopping.IsCompleted);
+        Assert.True(service.ExecuteTask!.IsCompleted);
+
+        scheduled.Release();
+        manual.Release.SetResult();
+
+        await Assert.ThrowsAsync<AggregateException>(
+            () => stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal(0, scheduled.Active);
+    }
+
+    [Fact]
     public async Task StopAsync_Returns_When_Its_Token_Is_Cancelled()
     {
         var job = new ProbeJob();
@@ -176,5 +207,21 @@ public class ShutdownTests
         await service.StartAsync(TestContext.Current.CancellationToken);
 
         return (h.Services.GetRequiredService<IBackgroundTaskQueue>(), h.Services.GetRequiredService<BackgroundTaskContext>(), service);
+    }
+
+    private sealed class ThrowingCancelJob : IScheduledJob
+    {
+        public string Name => nameof(ThrowingCancelJob);
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task ExecuteAsync(CancellationToken cancellationToken)
+        {
+            using var registration = cancellationToken.Register(() => throw new InvalidOperationException("cancel callback"));
+            Started.SetResult();
+            await Release.Task;
+        }
     }
 }

@@ -55,16 +55,7 @@ public class HomeController : Controller
             var chapter = _torahVerses.Current.Select(x => x.Chapter).Distinct().FirstOrDefault();
             var versesArray = _torahVerses.Current.Select(x => x.Verse).Aggregate((i, j) => $"{i};{j}").Split(';');
 
-            var verses = string.Empty;
-
-            if (versesArray.Length > 1)
-            {
-                verses = $"{versesArray[0]}-{versesArray[^1]}";
-            }
-            else
-            {
-                verses = versesArray[0];
-            }
+            var verses = versesArray.Length > 1 ? $"{versesArray[0]}-{versesArray[^1]}" : versesArray[0];
 
             ViewBag.Text = text;
             ViewBag.BookName = bookName;
@@ -106,7 +97,7 @@ public class HomeController : Controller
     public IActionResult Queue()
     {
         ViewData["Message"] = "Background Queue Hosted Service Test";
-        var processId = $" Queued-Task-{Guid.NewGuid().ToString()} ";
+        var processId = $" Queued-Task-{Guid.NewGuid()} ";
 
         ViewData["Process"] = processId;
 

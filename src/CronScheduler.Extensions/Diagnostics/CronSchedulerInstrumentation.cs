@@ -51,7 +51,7 @@ internal static class CronSchedulerInstrumentation
         };
     }
 
-    public static Activity? StartJobRun(string jobName, string trigger, string runId, DateTimeOffset scheduledTime)
+    public static Activity? StartJobRun(string jobName, string trigger, string runId, DateTimeOffset scheduledTime, ActivityContext parentContext)
     {
         // checked first, so the activity name is not built when nothing listens.
         if (!Source.HasListeners())
@@ -59,7 +59,7 @@ internal static class CronSchedulerInstrumentation
             return null;
         }
 
-        var activity = Source.StartActivity($"{JobRunActivityName} {jobName}", ActivityKind.Internal);
+        var activity = Source.StartActivity($"{JobRunActivityName} {jobName}", ActivityKind.Internal, parentContext);
 
         if (activity != null)
         {

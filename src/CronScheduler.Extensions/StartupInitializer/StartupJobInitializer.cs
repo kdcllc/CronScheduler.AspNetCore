@@ -48,10 +48,10 @@ public class StartupJobInitializer
 
                 try
                 {
-                    await job.ExecuteAsync(cancellationToken);
+                    await job.ExecuteAsync(cancellationToken).ConfigureAwait(false);
                     _logger.StartupJobCompleted(job.GetType());
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
                     CronSchedulerInstrumentation.SetError(activity, ex);
                     _logger.StartupJobFailed(job.GetType(), ex.Message);

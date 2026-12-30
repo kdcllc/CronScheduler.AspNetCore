@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,8 +27,9 @@ internal class SchedulerHostedService : BackgroundService
     private readonly TimeProvider _timeProvider;
     private readonly SchedulerControl? _control;
 
-    // the occurrences of paused jobs already counted as skipped; used by the loop only.
-    private readonly Dictionary<string, PausedSkips> _pausedSkips = new Dictionary<string, PausedSkips>();
+    // the occurrences of paused jobs already counted as skipped; written by the loop only,
+    // concurrent so that HasPausedSkips can be read from another thread.
+    private readonly ConcurrentDictionary<string, PausedSkips> _pausedSkips = new ConcurrentDictionary<string, PausedSkips>();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SchedulerHostedService"/> class.
@@ -50,14 +53,28 @@ internal class SchedulerHostedService : BackgroundService
 
     public event EventHandler<UnobservedTaskExceptionEventArgs>? UnobservedTaskException;
 
+    /// <summary>
+    /// Gets whether skipped occurrences are tracked for the paused job.
+    /// </summary>
+    internal bool HasPausedSkips(string jobName)
+    {
+        return _pausedSkips.ContainsKey(jobName);
+    }
+
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         // cancels manual runs, as base.StopAsync does for scheduled ones.
-        _control?.Stop();
+        try
+        {
+            _control?.Stop();
+        }
+        finally
+        {
+            // a cancellation callback of a manual run may throw; the runs are still canceled and awaited.
+            await base.StopAsync(cancellationToken).ConfigureAwait(false);
 
-        await base.StopAsync(cancellationToken).ConfigureAwait(false);
-
-        await _runner.WaitForRunsAsync(cancellationToken).ConfigureAwait(false);
+            await _runner.WaitForRunsAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -140,7 +157,9 @@ internal class SchedulerHostedService : BackgroundService
     {
         var referenceTime = _timeProvider.GetUtcNow();
 
-        foreach (var job in _registrations.Jobs)
+        var jobs = _registrations.Jobs;
+
+        foreach (var job in jobs)
         {
             var wrapper = job.Value;
 
@@ -150,7 +169,7 @@ internal class SchedulerHostedService : BackgroundService
                 continue;
             }
 
-            _pausedSkips.Remove(job.Key);
+            _pausedSkips.TryRemove(job.Key, out _);
 
             if (!wrapper.ShouldRun(referenceTime))
             {
@@ -163,7 +182,21 @@ internal class SchedulerHostedService : BackgroundService
 
             wrapper.Increment();
 
+            // MaxValue is never due again, so this is logged once.
+            if (wrapper.NextRunTime == DateTimeOffset.MaxValue)
+            {
+                (_registrations as SchedulerRegistration)?.LogNoFutureOccurrence(job.Key, wrapper);
+            }
+
             _runner.TryStart(job.Key, wrapper, trigger, scheduledTime, stoppingToken);
+        }
+
+        if (!_pausedSkips.IsEmpty)
+        {
+            foreach (var name in _pausedSkips.Keys.Where(n => !jobs.ContainsKey(n)).ToList())
+            {
+                _pausedSkips.TryRemove(name, out _);
+            }
         }
     }
 
@@ -175,17 +208,9 @@ internal class SchedulerHostedService : BackgroundService
             return;
         }
 
-        DateTimeOffset next;
-
-        if (_pausedSkips.TryGetValue(jobName, out var skips) && skips.Matches(wrapper))
-        {
-            next = skips.Next;
-        }
-        else
-        {
-            // an immediate run that never started stays due after Resume, so it is not a skip.
-            next = wrapper.IsImmediatePending ? NextAfter(wrapper, wrapper.NextRunTime) : wrapper.NextRunTime;
-        }
+        var next = _pausedSkips.TryGetValue(jobName, out var skips) && skips.Matches(wrapper)
+            ? skips.Next
+            : FirstSkipped(wrapper);
 
         while (next <= referenceTime)
         {
@@ -194,6 +219,12 @@ internal class SchedulerHostedService : BackgroundService
         }
 
         _pausedSkips[jobName] = new PausedSkips(wrapper, next);
+    }
+
+    // an immediate run that never started stays due after Resume, so it is not a skip.
+    private static DateTimeOffset FirstSkipped(SchedulerTaskWrapper wrapper)
+    {
+        return wrapper.IsImmediatePending ? NextAfter(wrapper, wrapper.NextRunTime) : wrapper.NextRunTime;
     }
 
     private static DateTimeOffset NextAfter(SchedulerTaskWrapper wrapper, DateTimeOffset from)
