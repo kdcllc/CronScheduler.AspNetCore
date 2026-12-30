@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -39,7 +40,7 @@ public static class StartupJobsServiceCollectionExtensions
     /// <typeparam name="TStartupJob"></typeparam>
     /// <param name="services"></param>
     /// <returns></returns>
-    public static IServiceCollection AddStartupJob<TStartupJob>(this IServiceCollection services)
+    public static IServiceCollection AddStartupJob<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStartupJob>(this IServiceCollection services)
         where TStartupJob : class, IStartupJob
     {
         return services

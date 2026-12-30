@@ -28,6 +28,21 @@ public class SchedulerOptions
     public bool RunImmediately { get; set; }
 
     /// <summary>
+    /// Gets or sets what happens when the job becomes due while a previous run is still active.
+    /// Default value is <c>Skip</c>.
+    /// Version 4.x behaved like <see cref="Scheduler.OverlapPolicy.Allow"/>;
+    /// to keep that behavior set <c>OverlapPolicy = OverlapPolicy.Allow</c>.
+    /// </summary>
+    public OverlapPolicy OverlapPolicy { get; set; } = OverlapPolicy.Skip;
+
+    /// <summary>
+    /// Gets or sets whether each run gets its own dependency injection scope. Default value is true.
+    /// Version 4.x resolved jobs once from the root provider;
+    /// to keep that behavior set <c>UseScopePerRun = false</c>.
+    /// </summary>
+    public bool UseScopePerRun { get; set; } = true;
+
+    /// <summary>
     /// The name of the job that this options is associated with.
     /// </summary>
     internal string JobName { get; set; } = string.Empty;

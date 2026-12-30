@@ -34,6 +34,7 @@ Loop-enabled installs emit `_loop/loop.sh`, `_loop/breaker.sh`, `_loop/PROMPT.md
 `_loop/loop.cmd` Windows launcher. `_memory/loop/backlog.md` (create if missing; never overwrite).
 Always emits `_kit/log-spawn.sh` and `_kit/log-spawn.cmd` (single-copy; Git for Windows on Windows).
 Always emits `_kit/trace-lint.sh` and `_kit/trace-lint.cmd` (single-copy; Git for Windows on Windows).
+Always emits `_kit/budget-stats.sh` and `_kit/budget-stats.cmd` (single-copy dispatch-budget statistics; Git for Windows on Windows).
 Always emits `_kit/memory.sh`, `_kit/memory.cmd`, and `_memory/README.md` (single-copy), appends `_memory/work/`, `_memory/.index/`, and `_memory/raw/` to `.gitignore`, and appends `_memory/** text eol=lf` and `*.cmd -text` to `.gitattributes`; loop emits also add `*.sh text eol=lf`, union-merge `_memory/loop/LEARNINGS.md` and `_memory/loop/ESCALATIONS.md` and gitignore `_memory/loop/breaker-state.json`, `_memory/loop/ledger.jsonl`, and `_memory/loop/attempts/`; `_memory/records/` and `_memory/quarantine/` stay tracked.
 No supported Copilot transcript export — session summaries use the `memory-capture`
 skill's **orchestrator-written fallback** (see `feature/reference/memory-capture.md`).
@@ -47,6 +48,9 @@ The `.github/copilot-instructions.md` pointer is a user file and is not rewritte
 
 **Kit-file guard (`flags.kit_guard`):** no edit-blocking hook is emitted — emit warns
 `warning: flags.kit_guard is partial on copilot: no edit-blocking hook; run emit.sh --check in CI (_kit/ is gitignored)`.
+When git tracks any file under `_kit/`, emit never adds `_kit/` to `.gitignore` and the
+warning reads
+`warning: flags.kit_guard is partial on copilot: no edit-blocking hook; run emit.sh --check in CI (_kit/ is tracked)`.
 `emit.sh --check` / `_kit/kit-guard.sh check` and ORCHESTRATION.md read-only rules
 still apply.
 
@@ -59,3 +63,6 @@ harness `claude` only when `$CLAUDE_PROJECT_DIR` is set under Copilot 🔎 (unco
 `reference/harness-matrix.md`, 2026-10-27 addendum, fact 9). If it is unset, the guarded
 command's `test -f` fails and nothing is logged. 🔎 That assumes Copilot runs the hook command in a POSIX
 shell (`test`, `&&`, `||`); its hook shell, notably on Windows, is unverified.
+Where Copilot runs the Claude Code hooks (harness-matrix addendum facts 8 and 9), usage is read
+only from a transcript under Claude Code's projects root and is otherwise `null` (the Copilot
+transcript format is unverified).

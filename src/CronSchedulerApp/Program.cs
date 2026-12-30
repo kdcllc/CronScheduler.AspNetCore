@@ -1,7 +1,13 @@
+using System.Threading;
+
+using CronScheduler.Extensions.Diagnostics;
+using CronScheduler.Extensions.Scheduler;
+
 using CronSchedulerApp.Data;
 using CronSchedulerApp.Jobs;
 using CronSchedulerApp.Jobs.Startup;
 using CronSchedulerApp.Services;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +17,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 #pragma warning disable SA1516 // ElementsMustBeSeparatedByBlankLine
 var builder = WebApplication.CreateBuilder(args);
@@ -63,6 +72,15 @@ builder.Services.AddScheduler(builder =>
     });
 });
 
+// traces and metrics of the scheduled jobs, written to the console.
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddSource(CronSchedulerDiagnostics.ActivitySourceName)
+        .AddConsoleExporter())
+    .WithMetrics(metrics => metrics
+        .AddMeter(CronSchedulerDiagnostics.MeterName)
+        .AddConsoleExporter());
+
 builder.Services.AddBackgroundQueuedService(applicationOnStopWaitForTasksToComplete: true);
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
@@ -96,6 +114,27 @@ app.UseRouting();
 app.MapControllers();
 app.MapDefaultControllerRoute();
 app.MapRazorPages();
+
+// job control endpoints are unauthenticated, so they exist in development only.
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost("/jobs/{name}/trigger", async (string name, ISchedulerControl control, ISchedulerRegistration registrations, CancellationToken cancellationToken) =>
+    {
+        if (await control.TriggerAsync(name, cancellationToken))
+        {
+            return Results.Accepted();
+        }
+
+        // false also means that OverlapPolicy.Skip dropped the run because one is active.
+        return registrations.Jobs.ContainsKey(name) ? Results.Conflict() : Results.NotFound();
+    });
+
+    app.MapPost("/jobs/{name}/pause", (string name, ISchedulerControl control) =>
+        control.Pause(name) ? Results.Ok() : Results.NotFound());
+
+    app.MapPost("/jobs/{name}/resume", (string name, ISchedulerControl control) =>
+        control.Resume(name) ? Results.Ok() : Results.NotFound());
+}
 
 await app.RunStartupJobsAsync();
 await app.RunAsync();

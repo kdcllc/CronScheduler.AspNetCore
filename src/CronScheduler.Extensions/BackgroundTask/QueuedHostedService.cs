@@ -12,7 +12,6 @@ public class QueuedHostedService : BackgroundService
 {
     private readonly ILogger<QueuedHostedService> _logger;
     private readonly BackgroundTaskContext _context;
-    private readonly IHostApplicationLifetime _applicationLifetime;
 
     private readonly QueuedHostedServiceOptions _options;
 
@@ -27,64 +26,85 @@ public class QueuedHostedService : BackgroundService
         _logger = loggerFactory.CreateLogger<QueuedHostedService>();
         _context = context;
         _options = options.CurrentValue;
-
-        _applicationLifetime = applicationLifetime;
-        _applicationLifetime.ApplicationStopping.Register(OnApplicationStopping);
     }
 
     public IBackgroundTaskQueue TaskQueued { get; }
 
     public override Task StartAsync(CancellationToken cancellationToken)
     {
-        _logger.LogDebug("{ServiceName} is starting.", nameof(QueuedHostedService));
+        _logger.ServiceStarting(nameof(QueuedHostedService));
 
         return base.StartAsync(cancellationToken);
     }
 
-    public override Task StopAsync(CancellationToken cancellationToken)
+    public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        _logger.LogDebug("{ServiceName} is stopping.", nameof(QueuedHostedService));
-        return base.StopAsync(cancellationToken);
+        _logger.ServiceStopping(nameof(QueuedHostedService));
+
+        // must run before base.StopAsync, which cancels the token of the running work items.
+        if (_options.EnableApplicationOnStopWait)
+        {
+            await WaitForOutstandingTasksAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var (workItem, workItemName, onException) = await TaskQueued.DequeueAsync(stoppingToken);
+            var (workItem, workItemName, onException) = await TaskQueued.DequeueAsync(stoppingToken).ConfigureAwait(false);
 
             try
             {
                 await workItem(stoppingToken).ConfigureAwait(false);
-                _context.MarkAsComplete();
             }
             catch (Exception ex)
             {
                 var message = $"{nameof(QueuedHostedService)} encountered error while executing {workItemName} task.";
 
-                onException(new Exception(message, ex));
+                try
+                {
+                    onException?.Invoke(new Exception(message, ex));
+                }
+                catch (Exception callbackException)
+                {
+                    _logger.WorkItemExceptionHandlerFailed(nameof(QueuedHostedService), workItemName, callbackException);
+                }
 
-                _logger.LogError(ex, message);
+                _logger.WorkItemFailed(nameof(QueuedHostedService), workItemName ?? string.Empty, ex);
+            }
+            finally
+            {
+                _context.MarkAsComplete();
             }
         }
     }
 
-    private void OnApplicationStopping()
+    private async Task WaitForOutstandingTasksAsync(CancellationToken cancellationToken)
     {
-        if (_options.EnableApplicationOnStopWait)
+        _logger.ServiceEntered(nameof(QueuedHostedService), nameof(StopAsync));
+
+        // the option is only the logging interval; fall back to the default when it is not a positive value.
+        var interval = _options.ApplicationOnStopWaitTimeout > TimeSpan.Zero
+            ? _options.ApplicationOnStopWaitTimeout
+            : TimeSpan.FromSeconds(10);
+
+        while (!_context.IsComplete)
         {
-            _logger.LogDebug("{ServiceName} is entered {MethodName}.", nameof(QueuedHostedService), nameof(OnApplicationStopping));
-
-            while (!_context.IsComplete)
+            if (cancellationToken.IsCancellationRequested)
             {
-                _logger.LogDebug(
-                    "{ServiceName} is waiting: {Timespan} seconds for the number of tasks: {TaskCount} to complete.",
-                    nameof(QueuedHostedService),
-                    _options.ApplicationOnStopWaitTimeout.TotalSeconds,
-                    _context.Count);
-
-                Thread.Sleep(_options.ApplicationOnStopWaitTimeout);
+                _logger.StopWaitTimedOut(nameof(QueuedHostedService), _context.Count);
+                return;
             }
+
+            _logger.WaitingForTasks(nameof(QueuedHostedService), interval.TotalSeconds, _context.Count);
+
+            using var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            await Task.WhenAny(_context.WaitForAllCompleteAsync(), Task.Delay(interval, delayCancellation.Token))
+                .ConfigureAwait(false);
+            delayCancellation.Cancel();
         }
     }
 }

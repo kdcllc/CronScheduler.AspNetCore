@@ -71,6 +71,16 @@ listings. Use the form verified for the account at emit time. Never quote the YA
 model.
 -->
 
+## Dispatch budgets
+
+| Tier | scaffold | budget_tokens | context_cap (bytes) |
+|------|----------|---------------|---------------------|
+| `frontier` | {{SCAFFOLD_FRONTIER}} | 40000 | 6000 |
+| `light` | {{SCAFFOLD_LIGHT}} | 20000 | 15000 |
+| `fast` | {{SCAFFOLD_FAST}} | 4000 | 2000 |
+
+The numbers are provisional defaults derived from logged spawns (method in the agent-kit `reference/freehand.md`). `log-spawn.sh` only warns when a spawn exceeds them; it never blocks. `scaffold` comes from the optional answers key `scaffold: {frontier, light, fast}` (`thin|full`; default full/full/full).
+
 ## Fallback chains
 
 <!-- BOOTSTRAP[fallback-chains]: fill per targeted harness with CURRENT model IDs; delete columns for

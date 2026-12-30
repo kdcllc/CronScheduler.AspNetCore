@@ -335,8 +335,11 @@ strip_trailing_lf_file() { # <path>
   head -c $((len - 1)) "$f" > "${f}.notail" && mv "${f}.notail" "$f"
 }
 
+# One definition of the BEGIN marker: redact_private_key_body and the batch check both use it.
+PRIVKEY_BEGIN_ERE='-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'
+
 redact_private_key_body() { # <in-path> <out-path>
-  awk '
+  awk -v begin_re="$PRIVKEY_BEGIN_ERE" '
     BEGIN { in_block = 0 }
     # Inside an open block any line with the END marker closes it (even if it also holds a
     # BEGIN marker): no extra marker, no extra count. The same-line BEGIN+END rule below
@@ -345,11 +348,11 @@ redact_private_key_body() { # <in-path> <out-path>
       if (/-----END [A-Z0-9 ]*PRIVATE KEY-----/) { in_block = 0 }
       next
     }
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ && /-----END [A-Z0-9 ]*PRIVATE KEY-----/ {
+    $0 ~ begin_re && /-----END [A-Z0-9 ]*PRIVATE KEY-----/ {
       print "[REDACTED:private-key]"
       next
     }
-    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ {
+    $0 ~ begin_re {
       print "[REDACTED:private-key]"
       in_block = 1
       next
@@ -1215,29 +1218,34 @@ glob_check_scope() { # <store> <out-list-file>
   fi
 }
 
-extract_record_body_file() { # <record-path> <out-body-file>
-  awk '
-    BEGIN { c = 0 }
-    /^---$/ && c == 0 { c = 1; next }
-    c == 1 && /^---$/ { c = 2; next }
-    c == 2 { print }
-  ' "$1" > "$2"
-}
-
 check_path_under_store() { # <root> <store> <user-path> → sets CHECK_ABS CHECK_REL; return 1 if outside
-  local root="$1" store="$2" user_path="$3" abs
+  # Builtins only: no dirname/basename/$(...) per path. `cd` stays logical like the old subshell, then
+  # `cd -P .` makes $PWD physical; the previous directory is restored afterwards.
+  local root="$1" store="$2" user_path="$3" abs dir base prev="$PWD" rel
   abs="$user_path"
   case "$abs" in
     /*) ;;
     *) abs="$root/$user_path" ;;
   esac
-  abs="$(canonical_file_path "$abs")" || return 1
+  [ -f "$abs" ] || return 1
+  dir="${abs%/*}"
+  [ -n "$dir" ] || dir="/"
+  base="${abs##*/}"
+  CDPATH= cd -- "$dir" || return 1
+  cd -P . || { cd -- "$prev"; return 1; }
+  dir="$PWD"
+  cd -- "$prev"
+  abs="$dir/$base"
   case "$abs" in
     "$store/records"/*|"$store/quarantine"/*) ;;
     *) return 1 ;;
   esac
   CHECK_ABS="$abs"
-  CHECK_REL="$(relpath_under_root "$root" "$abs")"
+  rel="$abs"
+  case "$rel" in
+    "$root"/*) rel="${rel#"$root"/}" ;;
+  esac
+  CHECK_REL="${rel//\\//}"
   return 0
 }
 
@@ -1245,80 +1253,198 @@ check_emit_fail() { # <reason> <rel-path>
   printf 'memory: check failed %s %s\n' "$1" "$2"
 }
 
-# Validate one record file; prints failure lines to stdout. Returns 0 pass, 1 any failure.
-check_record_content() { # <root> <store> <content-file> <abs-path> <rel-path>
-  local root="$1" store="$2" content_file="$3" abs="$4" rel="$5"
-  local stem expected body_file body_sha title_in title_out red_body id_bad
-  local in_records=0 in_quarantine=0 any_fail=0
+# Batch check entries (1-based parallel arrays), filled by cb_add and consumed by check_batch.
+CB_N=0
+CB_ABS=() CB_REL=() CB_SRC=() CB_CNT=() CB_PRE=() CB_MALF=()
+cb_add() { # <abs> <rel> <content-file or ""> <counts-toward-ok 0|1> <immutable-first 0|1> <malformed 0|1>
+  CB_N=$((CB_N + 1))
+  CB_ABS[$CB_N]="$1"
+  CB_REL[$CB_N]="$2"
+  CB_SRC[$CB_N]="$3"
+  CB_CNT[$CB_N]="$4"
+  CB_PRE[$CB_N]="$5"
+  CB_MALF[$CB_N]="$6"
+}
 
-  case "$rel" in
-    *.md) ;;
-    *)
+# Secret detection over a prefixed stream: prints the <idx> of every file with a changed line.
+# Both passes are line-preserving, so a file changed iff any of its lines differs.
+# Prefix equivalence: every boundary class the patterns use ([^A-Za-z0-9_], [^A-Za-z0-9_-], awk
+# !~ /[A-Za-z0-9_]/) treats the \037 that ends the prefix like line start, and no pattern can
+# extend left into the <idx>\037 prefix, so prefixed lines redact exactly like bare lines.
+check_stream_hits() { # <stream-file>
+  local in="$1"
+  redact_secret_assignments "$in" "$in.a"
+  LC_ALL=C sed -E \
+    -e "$REDACT_SED_AWS" \
+    -e "$REDACT_SED_GITHUB_A" \
+    -e "$REDACT_SED_GITHUB_B" \
+    -e "$REDACT_SED_API" \
+    -e "$REDACT_SED_SLACK" \
+    -e "$REDACT_SED_JWT" \
+    -e "$REDACT_SED_AZURE" \
+    "$in.a" > "$in.b"
+  awk -v us="$US" -v f2="$in.b" '
+    { if ((getline o < f2) <= 0) o = ""
+      if (o != $0) { i = substr($0, 1, index($0, us) - 1); if (i != last) print i; last = i } }
+  ' "$in"
+}
+
+# Validate every entry added with cb_add in one batch (constant process count, no per-record
+# command). Prints failure lines in entry order; sets CB_FAIL (0|1) and CB_OK (count).
+check_batch() { # <store>
+  local store="$1" i src rel abs rec expected stem id_bad bd="$TMPD/cb" nvalid=0
+  local ts="$TMPD/cb.ts" bs="$TMPD/cb.bs" adm="$TMPD/cb.adm" list="$TMPD/cb.list" names="$TMPD/cb.names"
+  local shaout="$TMPD/cb.sha" hits="$TMPD/cb.hits" h f l
+  local F_MAL=() F_ID=() F_SHA=() F_SEC=() F_ADM=() V_REC=() V_FMSHA=() V_SHA=()
+  local sha_got sha_want sec_hit adm_hit any_fail
+  CB_FAIL=0
+  CB_OK=0
+  mkdir -p "$bd"
+  : > "$ts"; : > "$bs"; : > "$adm"; : > "$list"; : > "$names"; : > "$shaout"
+  i=0
+  while [ "$i" -lt "$CB_N" ]; do
+    i=$((i + 1))
+    F_MAL[$i]=0; F_ID[$i]=0; F_SHA[$i]=0; F_SEC[$i]=0; F_ADM[$i]=0
+    V_REC[$i]=0; V_FMSHA[$i]=""; V_SHA[$i]=""
+    src="${CB_SRC[$i]}"
+    [ -n "$src" ] || continue
+    rel="${CB_REL[$i]}"
+    abs="${CB_ABS[$i]}"
+    case "$rel" in
+      *.md) ;;
+      *) F_MAL[$i]=1; continue ;;
+    esac
+    if ! read_frontmatter "$src"; then
+      F_MAL[$i]=1
+      continue
+    fi
+    rec=0
+    expected=""
+    case "$abs" in
+      "$store/records"/*) rec=1; expected="$store/records/${FM_ID:0:4}/${FM_ID:4:2}/$FM_ID.md" ;;
+      "$store/quarantine"/*) expected="$store/quarantine/$FM_ID.md" ;;
+    esac
+    stem="${abs##*/}"
+    stem="${stem%.md}"
+    id_bad=0
+    if [ "$stem" != "$FM_ID" ]; then
+      id_bad=1
+    fi
+    if [ -n "$expected" ]; then
+      [ "$abs" = "$expected" ] || id_bad=1
+    fi
+    F_ID[$i]="$id_bad"
+    V_REC[$i]="$rec"
+    V_FMSHA[$i]="$FM_SHA256"
+    nvalid=$((nvalid + 1))
+    printf '%s%s%s%s%s\n' "$i" "$US" "$rec" "$US" "$src" >> "$list"
+    printf '%s\n' "$i" >> "$names"
+    printf '%s%s%s\n' "$i" "$US" "$FM_TITLE" >> "$ts"
+    if [ "$rec" -eq 1 ]; then
+      printf '%s%s%s\n' "$i" "$US" "$FM_TITLE" >> "$adm"
+    fi
+  done
+
+  if [ "$nvalid" -gt 0 ]; then
+    # One awk splits every body (text after the second --- line) into $bd/<idx> and writes the
+    # prefixed body stream; close() keeps the open-file count constant.
+    awk -v bd="$bd" -v bs="$bs" -v adm="$adm" -v us="$US" '
+      { p1 = index($0, us); idx = substr($0, 1, p1 - 1); rest = substr($0, p1 + 1)
+        p2 = index(rest, us); rec = substr(rest, 1, p2 - 1); path = substr(rest, p2 + 1)
+        out = bd "/" idx
+        printf "" > out
+        c = 0
+        while ((getline line < path) > 0) {
+          if (line == "---" && c == 0) { c = 1; continue }
+          if (line == "---" && c == 1) { c = 2; continue }
+          if (c == 2) {
+            print line > out
+            print idx us line > bs
+            if (rec == 1) print idx us line >> adm
+          }
+        }
+        close(path)
+        close(out)
+      }
+    ' "$list"
+    # One sha256 run over bare <idx> names (run from the body dir, so TMPDIR may contain spaces).
+    if command -v sha256sum >/dev/null 2>&1; then
+      ( cd "$bd" && xargs sha256sum ) < "$names" > "$shaout"
+    else
+      ( cd "$bd" && xargs shasum -a 256 ) < "$names" > "$shaout"
+    fi
+    while read -r h f; do
+      V_SHA[$f]="$h"
+    done < "$shaout"
+
+    # Secrets: titles and bodies through the existing redaction passes, once each.
+    : > "$hits"
+    check_stream_hits "$ts" >> "$hits"
+    check_stream_hits "$bs" >> "$hits"
+    # Private key (body only; titles never used it). redact_private_key_body drops lines, so it is not
+    # run on the stream. Equivalence: per file the first BEGIN line is always outside a block and is
+    # always replaced by [REDACTED:private-key] (never equal to a BEGIN line), so the file changes iff
+    # it has a BEGIN line; with no BEGIN line redact_private_key_body is the identity, so the passes
+    # above see the same input as before. Both share PRIVKEY_BEGIN_ERE, so they cannot drift.
+    LC_ALL=C grep -a -E -e "$PRIVKEY_BEGIN_ERE" "$bs" | while IFS= read -r l; do printf '%s\n' "${l%%"$US"*}"; done >> "$hits" || true
+    while IFS= read -r h; do
+      F_SEC[$h]=1
+    done < "$hits"
+
+    # Admission: records only; case-folded titles and bodies in one tr + one grep.
+    LC_ALL=C tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz' < "$adm" > "$adm.f"
+    LC_ALL=C grep -a -E -e "$ADMISSION_ERE" "$adm.f" > "$hits" || true
+    while IFS= read -r l; do
+      F_ADM[${l%%"$US"*}]=1
+    done < "$hits"
+  fi
+
+  i=0
+  while [ "$i" -lt "$CB_N" ]; do
+    i=$((i + 1))
+    rel="${CB_REL[$i]}"
+    if [ "${CB_PRE[$i]}" = "1" ]; then
+      check_emit_fail immutable "$rel"
+      CB_FAIL=1
+    fi
+    if [ "${CB_MALF[$i]}" = "1" ]; then
       check_emit_fail malformed "$rel"
-      return 1
-      ;;
-  esac
-
-  if ! read_frontmatter "$content_file"; then
-    check_emit_fail malformed "$rel"
-    return 1
-  fi
-
-  case "$abs" in
-    "$store/records"/*) in_records=1 ;;
-    "$store/quarantine"/*) in_quarantine=1 ;;
-  esac
-  stem="${abs##*/}"
-  stem="${stem%.md}"
-
-  id_bad=0
-  if [ "$stem" != "$FM_ID" ]; then
-    id_bad=1
-  fi
-  if [ "$in_records" -eq 1 ]; then
-    expected="$(id_to_record_path "$store" "$FM_ID")"
-    [ "$abs" = "$expected" ] || id_bad=1
-  elif [ "$in_quarantine" -eq 1 ]; then
-    expected="$(id_to_quarantine_path "$store" "$FM_ID")"
-    [ "$abs" = "$expected" ] || id_bad=1
-  fi
-  if [ "$id_bad" -eq 1 ]; then
-    check_emit_fail id-mismatch "$rel"
-    any_fail=1
-  fi
-
-  body_file="$(mk_tmp)"
-  extract_record_body_file "$content_file" "$body_file"
-  body_sha="$(sha256_hex < "$body_file")"
-  if [ "$body_sha" != "$FM_SHA256" ]; then
-    check_emit_fail sha256-mismatch "$rel"
-    any_fail=1
-  fi
-
-  title_in="$(mk_tmp)"
-  title_out="$(mk_tmp)"
-  red_body="$(mk_tmp)"
-  local secret_hit=0
-  printf '%s' "$FM_TITLE" > "$title_in"
-  memory_redact_file "$title_in" "$title_out" 0 1
-  if ! cmp -s "$title_in" "$title_out"; then
-    secret_hit=1
-  fi
-  memory_redact_file "$body_file" "$red_body" 1 1
-  if ! cmp -s "$body_file" "$red_body"; then
-    secret_hit=1
-  fi
-  if [ "$secret_hit" -eq 1 ]; then
-    check_emit_fail secret "$rel"
-    any_fail=1
-  fi
-
-  if [ "$in_records" -eq 1 ] && admission_violation "$FM_TITLE" "$body_file"; then
-    check_emit_fail admission "$rel"
-    any_fail=1
-  fi
-
-  [ "$any_fail" -eq 0 ]
+      CB_FAIL=1
+      continue
+    fi
+    [ -n "${CB_SRC[$i]}" ] || continue
+    if [ "${F_MAL[$i]}" = "1" ]; then
+      check_emit_fail malformed "$rel"
+      CB_FAIL=1
+      continue
+    fi
+    any_fail=0
+    if [ "${F_ID[$i]}" = "1" ]; then
+      check_emit_fail id-mismatch "$rel"
+      any_fail=1
+    fi
+    sha_got="${V_SHA[$i]}"
+    sha_want="${V_FMSHA[$i]}"
+    if [ "$sha_got" != "$sha_want" ]; then
+      check_emit_fail sha256-mismatch "$rel"
+      any_fail=1
+    fi
+    sec_hit="${F_SEC[$i]}"
+    if [ "$sec_hit" -eq 1 ]; then
+      check_emit_fail secret "$rel"
+      any_fail=1
+    fi
+    adm_hit="${F_ADM[$i]}"
+    if [ "$adm_hit" -eq 1 ]; then
+      check_emit_fail admission "$rel"
+      any_fail=1
+    fi
+    if [ "$any_fail" -eq 1 ]; then
+      CB_FAIL=1
+    elif [ "${CB_CNT[$i]}" = "1" ]; then
+      CB_OK=$((CB_OK + 1))
+    fi
+  done
 }
 
 cmd_check() {
@@ -1342,7 +1468,7 @@ cmd_check() {
   [ "$seen_root" -eq 1 ] || root="$(default_root)"
   root="$(resolve_root "$root")"
   root="$(canonical_dir "$root")" || die 4 "root directory not found: $root"
-  local store fail=0 ok=0
+  local store
   store="$(store_dir "$root")"
   if [ -d "$store" ]; then
     store="$(canonical_dir "$store")" || die 4 "root directory not found: $root"
@@ -1351,11 +1477,11 @@ cmd_check() {
   if [ "$staged" -eq 1 ] && [ -n "$paths_file" ]; then
     die 2 "check --staged takes no paths"
   fi
+  local status git_path rel abs sg ns_file status_letter pre
   if [ "$staged" -eq 1 ]; then
     git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
       die 4 "check --staged needs a git work tree"
     have_sha256 || die 4 "no sha256 tool"
-    local status git_path rel abs content_tmp ns_file status_letter
     ns_file="$(mk_tmp)"
     if ! git -C "$root" diff --cached --name-status --no-renames --no-ext-diff --relative -z -- \
       "_memory/records/" "_memory/quarantine/" > "$ns_file"; then
@@ -1377,57 +1503,41 @@ cmd_check() {
           case "$git_path" in
             _memory/quarantine/*) continue ;;
           esac
-          check_emit_fail immutable "$rel"
-          fail=1
+          cb_add "" "$rel" "" 0 1 0
           continue
           ;;
         A|M) ;;
         *)
-          check_emit_fail immutable "$rel"
-          fail=1
+          cb_add "" "$rel" "" 0 1 0
           continue
           ;;
       esac
+      pre=0
       case "$status_letter" in
-        M)
-          check_emit_fail immutable "$rel"
-          fail=1
-          ;;
+        M) pre=1 ;;
       esac
-      content_tmp="$(mk_tmp)"
-      if ! git -C "$root" show ":./$git_path" > "$content_tmp" 2>/dev/null; then
-        check_emit_fail malformed "$rel"
-        fail=1
+      sg="$TMPD/sg.$((CB_N + 1))"
+      abs="$root/$git_path"
+      if ! git -C "$root" show ":./$git_path" > "$sg" 2>/dev/null; then
+        cb_add "$abs" "$rel" "" 0 "$pre" 1
         continue
       fi
-      abs="$root/$git_path"
       case "$status_letter" in
-        A)
-          if check_record_content "$root" "$store" "$content_tmp" "$abs" "$rel"; then
-            ok=$((ok + 1))
-          else
-            fail=1
-          fi
-          ;;
-        M)
-          if check_record_content "$root" "$store" "$content_tmp" "$abs" "$rel"; then
-            :
-          else
-            fail=1
-          fi
-          ;;
+        A) cb_add "$abs" "$rel" "$sg" 1 0 0 ;;
+        M) cb_add "$abs" "$rel" "$sg" 0 1 0 ;;
       esac
     done
     exec 3<&-
-    if [ "$fail" -ne 0 ]; then
+    check_batch "$store"
+    if [ "$CB_FAIL" -ne 0 ]; then
       exit 3
     fi
-    printf 'memory: check ok %s file(s)\n' "$ok"
+    printf 'memory: check ok %s file(s)\n' "$CB_OK"
     exit 0
   fi
 
   have_sha256 || die 4 "no sha256 tool"
-  local list_file abs rel CHECK_ABS CHECK_REL
+  local list_file CHECK_ABS CHECK_REL
   list_file="$(mk_tmp)"
   if [ -n "$paths_file" ]; then
     : > "$list_file"
@@ -1449,57 +1559,19 @@ cmd_check() {
   else
     glob_check_scope "$store" "$list_file"
   fi
-  local nfiles idx outdir st running cur_idx
-  nfiles="$(wc -l < "$list_file" | tr -d '[:space:]')"
-  if [ "${nfiles:-0}" -le 1 ]; then
-    while IFS= read -r abs || [ -n "$abs" ]; do
-      [ -n "$abs" ] || continue
-      rel="$(relpath_under_root "$root" "$abs")"
-      if check_record_content "$root" "$store" "$abs" "$abs" "$rel"; then
-        ok=$((ok + 1))
-      else
-        fail=1
-      fi
-    done < "$list_file"
-  else
-    outdir="$TMPD/check_out"
-    mkdir -p "$outdir"
-    idx=0
-    running=0
-    while IFS= read -r abs || [ -n "$abs" ]; do
-      [ -n "$abs" ] || continue
-      idx=$((idx + 1))
-      cur_idx="$idx"
-      (
-        rel="$(relpath_under_root "$root" "$abs")"
-        if check_record_content "$root" "$store" "$abs" "$abs" "$rel" > "$outdir/$cur_idx.msg"; then
-          printf ok > "$outdir/$cur_idx.st"
-        else
-          printf fail > "$outdir/$cur_idx.st"
-        fi
-      ) &
-      running=$((running + 1))
-      if [ "$running" -ge 8 ]; then
-        wait
-        running=0
-      fi
-    done < "$list_file"
-    wait
-    idx=0
-    while [ "$idx" -lt "$nfiles" ]; do
-      idx=$((idx + 1))
-      [ -f "$outdir/$idx.msg" ] && [ -s "$outdir/$idx.msg" ] && cat "$outdir/$idx.msg"
-      st="$(cat "$outdir/$idx.st" 2>/dev/null || true)"
-      case "$st" in
-        ok) ok=$((ok + 1)) ;;
-        fail) fail=1 ;;
-      esac
-    done
-  fi
-  if [ "$fail" -ne 0 ]; then
+  while IFS= read -r abs || [ -n "$abs" ]; do
+    [ -n "$abs" ] || continue
+    rel="$abs"
+    case "$rel" in
+      "$root"/*) rel="${rel#"$root"/}" ;;
+    esac
+    cb_add "$abs" "${rel//\\//}" "$abs" 1 0 0
+  done < "$list_file"
+  check_batch "$store"
+  if [ "$CB_FAIL" -ne 0 ]; then
     exit 3
   fi
-  printf 'memory: check ok %s file(s)\n' "$ok"
+  printf 'memory: check ok %s file(s)\n' "$CB_OK"
   exit 0
 }
 
@@ -3186,7 +3258,7 @@ prune_goal_source_id_paths() { # <store> <goal> <out-file> — LC_ALL=C sorted a
 prune_goal_decide() { # <root> <store> <goal> <git_ok> <base_ref> → stdout keep:… or would-delete
   local root="$1" store="$2" g="$3" git_ok="$4" base_ref="$5"
   local work_dir="$root/_memory/work" goals_dir="$work_dir/goals" cand="$goals_dir/$g"
-  local log="$cand/orchestration-log.md" line last_arch="" id_file ids id f src_list
+  local log="$cand/orchestration-log.md" line last_arch="" id_file ids id f src_list pstatus
   if [ "$git_ok" -eq 0 ]; then
     printf 'keep:no-git'
     return 0
@@ -3198,6 +3270,21 @@ prune_goal_decide() { # <root> <store> <goal> <git_ok> <base_ref> → stdout kee
   if prune_candidate_tracked "$root" "_memory/work/goals/$g"; then
     printf 'keep:tracked'
     return 0
+  fi
+  if [ -f "$cand/progress.md" ]; then
+    pstatus="$(LC_ALL=C grep -m1 '^status:' "$cand/progress.md" 2>/dev/null || true)"
+    pstatus="${pstatus#status:}"
+    pstatus="${pstatus%$'\r'}"
+    pstatus="${pstatus#"${pstatus%%[![:space:]]*}"}"
+    pstatus="${pstatus%%[[:space:]]*}"
+    if [ "$pstatus" != "done" ]; then
+      if [ -n "$pstatus" ] && printf '%s\n' "$pstatus" | LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+$' 2>/dev/null; then
+        printf 'keep:progress:%s' "$pstatus"
+      else
+        printf 'keep:progress:unknown'
+      fi
+      return 0
+    fi
   fi
   if [ ! -f "$log" ]; then
     printf 'keep:no-log'

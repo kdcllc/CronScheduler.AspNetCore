@@ -1,0 +1,8 @@
+- name: Home
+  href: index.md
+- name: Guides
+  href: articles/
+- name: API
+  href: api/
+- name: ASP.NET Core API
+  href: api/aspnetcore/

@@ -27,3 +27,22 @@ jobs:
 
       - name: Coverage gate
         run: python3 build/coverage-check.py "TestResults/coverage.cobertura.xml" --min 80 --summary "$GITHUB_STEP_SUMMARY"
+
+  aot-canary:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # to fetch all history for all tags and branches
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Publish Native AOT canary
+        run: dotnet publish test/CronScheduler.AotCanary -c Release -r linux-x64 -warnaserror
+
+      - name: Run Native AOT canary
+        run: ./test/CronScheduler.AotCanary/bin/Release/net10.0/linux-x64/publish/CronScheduler.AotCanary

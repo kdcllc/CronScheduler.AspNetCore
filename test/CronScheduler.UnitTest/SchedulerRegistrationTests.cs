@@ -1,16 +1,23 @@
-﻿using System;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CronScheduler.Extensions.BackgroundTask;
 using CronScheduler.Extensions.Internal;
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.UnitTest.TestJobs;
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using Xunit;
+
+using static CronScheduler.UnitTest.TestJobs.SchedulerHarness;
 
 namespace CronScheduler.UnitTest;
 
@@ -19,48 +26,135 @@ public class SchedulerRegistrationTests
     [Fact]
     public async Task Successfully_Register_Two_Jobs_With_The_Same_Type()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var first = new ProbeJob();
+        var second = new ProbeJob();
+        await using var h = SchedulerHarness.Create(s => s.AddScheduler());
+        h.Registration.AddOrUpdate(first, new SchedulerOptions { CronSchedule = "0/2 * * * * *" });
+        h.Registration.AddOrUpdate(second, new SchedulerOptions { CronSchedule = "0/4 * * * * *" });
+        await h.StartAsync();
 
-        var services = new ServiceCollection();
+        await h.AdvanceUntilAsync(() => first.Runs >= 4 && second.Runs >= 2);
 
-        services.AddSingleton<IConfiguration>(configuration);
+        Assert.True(first.Runs > second.Runs);
+    }
 
-        services.AddLogging(builder =>
+    [Fact]
+    public async Task Factory_Job_With_Non_DI_Argument_Passes_Provider_Validation_And_Runs()
+    {
+        var ran = new ConcurrentQueue<string>();
+        IServiceCollection services = null!;
+        await using var h = SchedulerHarness.Create(
+            s =>
+            {
+                services = s;
+                s.AddScheduler(b => b.AddJob(_ => new ArgumentJob("arg", ran), Cron(), jobName: "arg"));
+            },
+            validateProvider: true);
+
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(ArgumentJob));
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(IScheduledJob));
+        await h.StartAsync();
+        await h.AdvanceUntilAsync(() => !ran.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Direct_And_AddJob_Registration_Of_One_Name_Run_Once_Per_Occurrence()
+    {
+        var direct = new ProbeJob("same");
+        var added = new ProbeJob("same");
+        await using var h = SchedulerHarness.Create(s =>
         {
-            builder.AddDebug();
+            s.AddSingleton<IScheduledJob>(direct);
+            s.AddScheduler(b => b.AddJob(_ => added, Cron(), jobName: "same"));
         });
+        await h.StartAsync();
 
-        services.AddScheduler();
-        services.AddHostedService<SchedulerHostedService>();
+        h.Time.Advance(TimeSpan.FromSeconds(31));
+        await UntilAsync(() => added.Runs == 1);
+        await SettleAsync();
 
-        var sp = services.BuildServiceProvider();
-        var schedulerRegistration = sp.GetRequiredService<ISchedulerRegistration>();
-        var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+        Assert.Equal(1, added.Runs);
+        Assert.Equal(0, direct.Runs);
+        Assert.Single(h.Registration.Jobs);
+        Assert.Contains(h.Logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("will not run"));
+    }
 
-        var options1 = new CustomTestJobOptions
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddJobWithBinding_Runs_With_Copied_Values_And_Reloads_Twice(bool factory)
+    {
+        var seen = new ConcurrentQueue<string>();
+        await using var h = Bound(seen, b =>
         {
-            JobName = "Job1",
-            CronSchedule = "0/2 * * * * *",
-            RunImmediately = false,
-            DisplayText = "Every 2 seconds."
-        };
+            if (factory)
+            {
+                b.AddJobWithBinding<BoundJob, BoundOptions>(
+                    sp => new BoundJob(sp.GetRequiredService<IOptionsMonitor<BoundOptions>>(), seen),
+                    Copy);
+            }
+            else
+            {
+                b.AddJobWithBinding<BoundJob, BoundOptions>(Copy);
+            }
+        });
+        await h.StartAsync();
 
-        var options2 = new CustomTestJobOptions
+        await h.Control.TriggerAsync(nameof(BoundJob), TestContext.Current.CancellationToken);
+        await UntilAsync(() => !seen.IsEmpty);
+
+        Assert.Equal("hello", seen.Single());
+        AssertReloadsTwice(h);
+    }
+
+    [Fact]
+    public async Task Reflection_Bound_Options_Job_Reloads_Twice()
+    {
+        await using var h = Bound(new(), b => b.AddJob<BoundJob, BoundOptions>());
+
+        AssertReloadsTwice(h);
+    }
+
+    [Fact]
+    public void Null_Factory_Or_Bind_Is_Rejected()
+    {
+        var builder = new SchedulerBuilder(new ServiceCollection());
+
+        Assert.Equal("factory", Assert.Throws<ArgumentNullException>(() => builder.AddJob((Func<IServiceProvider, ProbeJob>)null!)).ParamName);
+        Assert.Equal("bind", Assert.Throws<ArgumentNullException>(() => builder.AddJobWithBinding<BoundJob, BoundOptions>(null!)).ParamName);
+        Assert.Equal("bind", Assert.Throws<ArgumentNullException>(
+            () => builder.AddJobWithBinding<BoundJob, BoundOptions>(_ => null!, null!)).ParamName);
+    }
+
+    private static void Copy(BoundOptions options, Microsoft.Extensions.Configuration.IConfiguration section)
+    {
+        options.CronSchedule = section["CronSchedule"]!;
+        options.Text = section["Text"]!;
+    }
+
+    private static SchedulerHarness Bound(ConcurrentQueue<string> seen, Action<SchedulerBuilder> add)
+    {
+        return SchedulerHarness.Create(
+            s =>
+            {
+                s.AddSingleton(seen);
+                s.AddScheduler(add);
+            },
+            new Dictionary<string, string?>
+            {
+                ["SchedulerJobs:BoundJob:CronSchedule"] = "0 0 * * *",
+                ["SchedulerJobs:BoundJob:Text"] = "hello",
+            });
+    }
+
+    private static void AssertReloadsTwice(SchedulerHarness h)
+    {
+        foreach (var schedule in new[] { "0 6 * * *", "0 12 * * *" })
         {
-            JobName = "Job2",
-            CronSchedule = "0/4 * * * * *",
-            RunImmediately = false,
-            DisplayText = "Every 4 seconds."
-        };
+            h.Configuration["SchedulerJobs:BoundJob:CronSchedule"] = schedule;
+            h.Configuration.Reload();
 
-        schedulerRegistration.AddOrUpdate(new CustomTestJob(options1, loggerFactory.CreateLogger<CustomTestJob>()), options1);
-        schedulerRegistration.AddOrUpdate(new CustomTestJob(options2, loggerFactory.CreateLogger<CustomTestJob>()), options2);
-
-        var backgroundService = sp.GetService<IHostedService>() as SchedulerHostedService;
-        await backgroundService!.StartAsync(TestContext.Current.CancellationToken);
-
-        await Task.Delay(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-
-        await backgroundService.StopAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(Cronos.CronExpression.Parse(schedule), h.Registration.Jobs[nameof(BoundJob)].Schedule);
+        }
     }
 }

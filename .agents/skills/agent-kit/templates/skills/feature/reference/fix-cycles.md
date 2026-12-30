@@ -63,7 +63,8 @@ orchestrator (or `terminal`) runs these commands; the evaluator stays read-only.
 first, ladder re-evaluations, Phase 5 re-audits) carries a `## Changed since last evaluation`
 section: `git diff --name-only <previous sha> <current sha>`, using the two latest
 `eval-tree` shas for the same `<TT|audit>`, limited to the task's write fence (Phase 5: the
-union of the goal's fences), or `none`.
+union of the goal's fences), or `none`. Every re-evaluation package also carries `## Budget` and
+`## Context contract` (one line each is enough; see the `dispatch-budget` skill).
 
 From the first re-evaluation onward, log one note per `[new]` item:
 `_kit/log-spawn.sh note --goal <g> --text "late finding: <phase> <task-or-audit> cycle N — <item>"`.

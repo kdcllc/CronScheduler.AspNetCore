@@ -8,7 +8,8 @@ namespace CronScheduler.Extensions.BackgroundTask;
 public class QueuedHostedServiceOptions
 {
     /// <summary>
-    /// The <see cref="TimeSpan"/> to wait before gracefully shutdown the application.
+    /// The interval at which the pending task count is logged while the shutdown waits for the BackgroundTasks.
+    /// It does not limit the wait; the host shutdown timeout does.
     /// </summary>
     public TimeSpan ApplicationOnStopWaitTimeout { get; set; }
 

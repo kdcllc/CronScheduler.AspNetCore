@@ -279,8 +279,7 @@ public class SchedulerCoverageTests
 
         using var sp = services.BuildServiceProvider();
         Assert.IsType<SchedulerRegistration>(sp.GetRequiredService<ISchedulerRegistration>());
-        var hosted = Assert.Single(sp.GetServices<IHostedService>());
-        Assert.IsType<SchedulerHostedService>(hosted);
+        var hosted = SchedulerAfterValidator(sp.GetServices<IHostedService>());
         Assert.Contains(handler, GetHandlers(hosted));
     }
 
@@ -304,12 +303,11 @@ public class SchedulerCoverageTests
         using var provider = services.BuildServiceProvider();
         Assert.Equal(0, invocations);
 
-        var hosted = Assert.Single(provider.GetServices<IHostedService>());
+        var hosted = SchedulerAfterValidator(provider.GetServices<IHostedService>());
 
         Assert.Equal(1, invocations);
         Assert.NotNull(received);
         Assert.NotNull(received!.GetService<ISchedulerRegistration>());
-        Assert.IsType<SchedulerHostedService>(hosted);
         Assert.Contains(handler, GetHandlers(hosted));
     }
 
@@ -324,8 +322,18 @@ public class SchedulerCoverageTests
         services.AddScheduler();
 
         using var sp = services.BuildServiceProvider();
-        var hosted = Assert.Single(sp.GetServices<IHostedService>());
+        var hosted = SchedulerAfterValidator(sp.GetServices<IHostedService>());
         Assert.Empty(GetHandlers(hosted));
+    }
+
+    // the validator must come first, so it starts before the scheduler.
+    private static IHostedService SchedulerAfterValidator(IEnumerable<IHostedService> services)
+    {
+        var hosted = services.ToList();
+
+        Assert.Equal(2, hosted.Count);
+        Assert.IsType<SchedulerValidator>(hosted[0]);
+        return Assert.IsType<SchedulerHostedService>(hosted[1]);
     }
 
     private static Delegate[] GetHandlers(IHostedService hosted)

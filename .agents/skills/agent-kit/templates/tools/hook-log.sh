@@ -7,13 +7,37 @@
 #     stop / subagentStop) and append one JSON line of metadata to
 #     <root>/_memory/work/hooks/events.jsonl.
 #
-#   hook-log.sh summary [--root DIR]
+#   hook-log.sh summary [--root DIR] [--since TS]
 #     Read events.1.jsonl then events.jsonl (missing files are fine) and print the event count,
 #     counts by event, by harness/agent_type, by status and by model (one `  <count> <value>` line
 #     each, sorted by value, null shown as `-`), and an `errors and aborts` section listing
 #     `ts harness event agent_type status error` for every line whose status is error or aborted
 #     (or `  none`; `error` is `-` when it is null or the line predates the field). When no line has
 #     harness claude, a last `hint:` line says to check the Claude Code Stop hooks. Never writes.
+#     Options come in either order. TS is UTC YYYY-MM-DDTHH:MM:SSZ; anything else, or --since
+#     without a value, is a usage error (exit 2). Absent: no lower bound (the whole log). `hook`
+#     mode given --since is a usage error (exit 2). --since bounds only the usage section; every
+#     other section always covers the whole log.
+#     Usage section: printed only when at least one line read carries non-null usage; otherwise
+#     nothing is added and the output is byte-identical to a summary without it. When printed it
+#     follows the errors-and-aborts section and precedes the `hint:` line (if any): a heading line
+#     `usage:`, then one line per agent type, sorted by agent type (byte order), in the form
+#       `  <agent_type> in=<N> cw=<N> cr=<N> out=<N> hit=<P>%`
+#     then `  total in=<N> cw=<N> cr=<N> out=<N> hit=<P>%`. An agent type whose components are
+#     all 0 is omitted; the total line is always printed with the section (zeros and `hit=-` when
+#     everything is 0). `main` names lines whose agent_type is null (the main session's Stop).
+#     hit = cr * 100 / (in + cw + cr), one decimal (awk %.1f), printed `hit=<P>%`; when
+#     in + cw + cr is 0 it is exactly `hit=-` (no percent sign).
+#     Computation: lines are read events.1.jsonl then events.jsonl; lines with null usage are
+#     ignored. For each (session, agent_id) pair (agent_id null for main), latest = the last line
+#     in read order with non-null usage. Without --since the pair's value is the latest line's
+#     totals. With --since TS it is latest minus the last line in read order with non-null usage
+#     whose ts is below TS (string comparison; 0 when none); a pair whose latest line has ts below
+#     TS contributes 0. A negative per-pair delta (latest below baseline) counts as 0. Each pair
+#     is labeled with the agent_type of its latest line (null: main).
+#     Known limit: if rotation dropped a pair's baseline line, its --since delta equals its full
+#     running total. Attribution limit: main counts completed turns only; Claude Code writes Stop
+#     when a turn ends, so an in-progress turn's usage appears in the window where that turn ends.
 #
 #   hook-log.sh --help
 #     Print this usage and exit 0.
@@ -52,24 +76,58 @@
 #   modified_files   element count of the cursor modified_files array
 #   key           first 16 hex of the SHA-256 of the raw stdin bytes (sha256sum or shasum -a 256);
 #                 `c` + the cksum CRC when neither exists
+#   usage_input         non-negative integer or null (see Usage fields below)
+#   usage_cache_write   non-negative integer or null
+#   usage_cache_read    non-negative integer or null
+#   usage_output        non-negative integer or null
+#   usage_messages      non-negative integer or null
 # Only top-level keys are read. A key inside a string value or inside a nested object or array is
 # never read.
+#
+# Usage fields: running totals, for the one transcript the event names, of
+# message.usage.input_tokens (usage_input), message.usage.cache_creation_input_tokens
+# (usage_cache_write), message.usage.cache_read_input_tokens (usage_cache_read) and
+# message.usage.output_tokens (usage_output), over transcript lines whose top-level type is
+# assistant and that carry a string message.id. Each id is counted once (first occurrence; repeated
+# lines with the same id are streaming copies); a missing or non-integer usage value counts 0.
+# usage_messages is the number of distinct ids counted.
+# Transcript read: agent_transcript_path for a Claude Code SubagentStop (no fallback to
+# transcript_path); transcript_path for a Claude Code Stop; never for StopFailure or any Cursor
+# event (all five fields are null there).
+# Read rules; when any fails, all five fields are null and the line is still written:
+#   - jq is on PATH;
+#   - the path starts with / (a Windows drive-letter path such as C:\... or C:/... therefore always
+#     gives nulls: a known limitation), ends in .jsonl and has no .. component;
+#   - it is a regular file and not a symbolic link, and no directory from the transcript root down
+#     to it is a symbolic link (the shell's -L test; no external tool);
+#   - it lies under the transcript root <config>/projects/, where <config> is $CLAUDE_CONFIG_DIR
+#     when set and non-empty, else the default config directory under $HOME (the dot-directory
+#     named claude);
+#   - its size is at most AGENT_KIT_HOOK_LOG_TRANSCRIPT_MAX_BYTES (default 104857600; non-numeric =
+#     default).
+# A transcript line that is not valid JSON is skipped, not fatal. If jq itself fails, all five
+# fields are null.
 # Never logged: task, description, summary, last_assistant_message, error_details, transcript paths,
 # cwd, workspace_roots, user_email, permission_mode, background_tasks and session_crons — metadata
-# only, no text or paths.
+# only, no text or paths. The transcript path and transcript text are never written; only the five
+# integers derived from the transcript are.
 #
 # Environment: AGENT_KIT_HOOK_LOG (0 = off; anything else = on) · AGENT_KIT_HOOK_LOG_MAX_BYTES
-# (rotation cap, default 5242880; non-numeric = default) · HOOK_LOG_NOW (fixed ts, for tests).
+# (rotation cap, default 5242880; non-numeric = default) · AGENT_KIT_HOOK_LOG_TRANSCRIPT_MAX_BYTES
+# (transcript size cap, default 104857600; non-numeric = default) · HOOK_LOG_NOW (fixed ts, for
+# tests).
 #
 # Exit codes: 0 ok (hook always exits 0 once its arguments parse, even on an unreadable root) ·
 # 2 usage error (any mode) or unreadable root (summary).
 #
-# Bash 3.2+, LC_ALL=C. No runtime JSON dependency; writes only under <root>/_memory/work/hooks/.
+# Bash 3.2+, LC_ALL=C. The metadata fields need no runtime JSON dependency; the usage fields need
+# jq, which is invoked only inside the function usage_totals after a command -v check, and are null
+# without it. Writes only under <root>/_memory/work/hooks/.
 set -u
 export LC_ALL=C
 
 usage() {
-  printf '%s\n' 'usage: hook-log.sh hook <claude|cursor> [--root DIR] | hook-log.sh summary [--root DIR] | hook-log.sh --help'
+  printf '%s\n' 'usage: hook-log.sh hook <claude|cursor> [--root DIR] | hook-log.sh summary [--root DIR] [--since TS] | hook-log.sh --help'
 }
 
 die() { # <code> <message>
@@ -78,6 +136,7 @@ die() { # <code> <message>
 }
 
 DEFAULT_MAX_BYTES=5242880
+DEFAULT_TRANSCRIPT_MAX_BYTES=104857600
 LOG_SUBDIR='_memory/work/hooks'
 
 # --- field extraction (stdin: raw payload; prints the finished log line, or nothing to skip) -----
@@ -249,12 +308,37 @@ function field(l, name,    p, v, j, n, c) {
   if (v == "" || v == "null") return "-"
   return v
 }
-BEGIN { total = 0; nerr = 0; nclaude = 0 }
+function hit(i, w, r,    d) {
+  d = i + w + r
+  if (d == 0) return "-"
+  return sprintf("%.1f%%", r * 100 / d)
+}
+function ucount(line,    k, a, nm) {
+  split("usage_input usage_cache_write usage_cache_read usage_output usage_messages", nm, " ")
+  for (k = 1; k <= 5; k++) {
+    a = field(line, nm[k])
+    if (a !~ /^[0-9]+$/) return 0
+    uv[k] = a + 0
+  }
+  return 1
+}
+BEGIN { total = 0; nerr = 0; nclaude = 0; anyu = 0; np = 0 }
 {
   line = $0
   sub(/\r$/, "", line)
   if (substr(line, 1, 1) != "{") next
   total++
+  if (ucount(line)) {
+    anyu = 1
+    pk = field(line, "session") SUBSEP field(line, "agent_id")
+    if (!(pk in seenp)) { seenp[pk] = 1; pairs[++np] = pk }
+    uts = field(line, "ts")
+    lt[pk] = uts
+    lab = field(line, "agent_type")
+    lbl[pk] = (lab == "-") ? "main" : lab
+    for (k = 1; k <= 4; k++) lv[pk, k] = uv[k]
+    if (since != "" && (uts "") < (since "")) for (k = 1; k <= 4; k++) bv[pk, k] = uv[k]
+  }
   ev = field(line, "event")
   h = field(line, "harness")
   at = field(line, "agent_type")
@@ -279,6 +363,25 @@ END {
   for (k in c4) printf "4\t%s\t%d\n", k, c4[k]
   for (k = 1; k <= nerr; k++) printf "5\t%06d\t%s\n", k, errs[k]
   printf "6\t\t%d\n", nclaude
+  if (anyu) {
+    for (p = 1; p <= np; p++) {
+      pk = pairs[p]
+      for (k = 1; k <= 4; k++) d[k] = lv[pk, k]
+      if (since != "") {
+        if ((lt[pk] "") < (since "")) for (k = 1; k <= 4; k++) d[k] = 0
+        else for (k = 1; k <= 4; k++) { d[k] -= ((pk, k) in bv) ? bv[pk, k] : 0; if (d[k] < 0) d[k] = 0 }
+      }
+      lb = lbl[pk]
+      if (!(lb in lseen)) { lseen[lb] = 1; labels[++nl] = lb }
+      for (k = 1; k <= 4; k++) { sum[lb, k] += d[k]; tot[k] += d[k] }
+    }
+    for (q = 1; q <= nl; q++) {
+      lb = labels[q]
+      if (sum[lb, 1] + sum[lb, 2] + sum[lb, 3] + sum[lb, 4] == 0) continue
+      printf "7\t%s\t  %s in=%.0f cw=%.0f cr=%.0f out=%.0f hit=%s\n", lb, lb, sum[lb, 1], sum[lb, 2], sum[lb, 3], sum[lb, 4], hit(sum[lb, 1], sum[lb, 2], sum[lb, 3])
+    }
+    printf "8\t\t  total in=%.0f cw=%.0f cr=%.0f out=%.0f hit=%s\n", tot[1], tot[2], tot[3], tot[4], hit(tot[1], tot[2], tot[3])
+  }
 }
 '
 
@@ -293,7 +396,7 @@ BEGIN {
   title[3] = "by status"
   title[4] = "by model"
   title[5] = "errors and aborts"
-  last = 0; total = 0; nclaude = 0
+  last = 0; total = 0; nclaude = 0; nu = 0; hastotal = 0
 }
 $1 == 0 {
   total = $3 + 0
@@ -301,6 +404,8 @@ $1 == 0 {
   next
 }
 $1 == 6 { nclaude = $3 + 0; next }
+$1 == 7 { nu++; ulines[nu] = $3; next }
+$1 == 8 { hastotal = 1; totline = $3; next }
 total == 0 { next }
 {
   while (last < $1 - 1) { last++; print title[last]; if (last == 5) print "  none" }
@@ -311,6 +416,11 @@ total == 0 { next }
 END {
   if (total > 0) {
     while (last < 5) { last++; print title[last]; if (last == 5) print "  none" }
+  }
+  if (hastotal) {
+    print "usage:"
+    for (q = 1; q <= nu; q++) print ulines[q]
+    print totline
   }
   if (nclaude == 0) {
     print "hint: no claude events — if Claude Code is in use, check that the Claude Code project settings file has the hook-log Stop hooks (merge the emit warning snippet)"
@@ -385,8 +495,81 @@ rotate_log() { # <hooks-dir> <log> <old-log> <cap>
   return 0
 }
 
+usage_totals() { # <payload> <path-key> → "in,cw,cr,out,msgs" on stdout; returns 1 when any rule fails
+  local payload="$1" pkey="$2" p cfg troot cur rest comp sz cap out nocomma dotname
+  command -v jq >/dev/null 2>&1 || return 1
+  p="$(printf '%s' "$payload" | jq -r --arg k "$pkey" 'if (.[$k] | type) == "string" then .[$k] else empty end' 2>/dev/null)" || return 1
+  [ -n "$p" ] || return 1
+  case "$p" in
+    *$'\n'*) return 1 ;;
+    /*) ;;
+    *) return 1 ;;
+  esac
+  case "$p" in
+    *.jsonl) ;;
+    *) return 1 ;;
+  esac
+  case "/${p}/" in
+    */../*) return 1 ;;
+  esac
+  cfg="${CLAUDE_CONFIG_DIR:-}"
+  if [ -z "$cfg" ]; then
+    [ -n "${HOME:-}" ] || return 1
+    dotname='claude'
+    cfg="${HOME}/.${dotname}"
+  fi
+  while [ "${cfg%/}" != "$cfg" ]; do cfg="${cfg%/}"; done
+  [ -n "$cfg" ] || return 1
+  troot="${cfg}/projects"
+  case "$p" in
+    "${troot}/"?*) ;;
+    *) return 1 ;;
+  esac
+  cur="$troot"
+  [ -L "$cur" ] && return 1
+  rest="${p#"${troot}/"}"
+  while [ -n "$rest" ]; do
+    comp="${rest%%/*}"
+    case "$rest" in
+      */*) rest="${rest#*/}" ;;
+      *) rest="" ;;
+    esac
+    [ -n "$comp" ] || continue
+    cur="${cur}/${comp}"
+    [ -L "$cur" ] && return 1
+  done
+  [ -f "$p" ] || return 1
+  [ -r "$p" ] || return 1
+  cap="${AGENT_KIT_HOOK_LOG_TRANSCRIPT_MAX_BYTES:-}"
+  case "$cap" in
+    ''|*[!0-9]*) cap="$DEFAULT_TRANSCRIPT_MAX_BYTES" ;;
+  esac
+  sz="$(file_size "$p")"
+  [ -n "$sz" ] || return 1
+  [ "$sz" -le "$cap" ] 2>/dev/null || return 1
+  out="$(jq -n -R -r '
+    def cnt: if type == "number" and . == floor and . >= 0 then . else 0 end;
+    reduce (inputs | fromjson? | select(type == "object" and .type == "assistant"
+        and (.message | type) == "object" and (.message.id | type) == "string")) as $l
+      ({seen: {}, i: 0, w: 0, r: 0, o: 0, m: 0};
+       if .seen[$l.message.id] then .
+       else .seen[$l.message.id] = 1
+         | .i += ($l.message.usage.input_tokens? | cnt)
+         | .w += ($l.message.usage.cache_creation_input_tokens? | cnt)
+         | .r += ($l.message.usage.cache_read_input_tokens? | cnt)
+         | .o += ($l.message.usage.output_tokens? | cnt)
+         | .m += 1 end)
+    | [.i, .w, .r, .o, .m] | map(tostring) | join(",")' < "$p" 2>/dev/null)" || return 1
+  case "$out" in
+    ''|*[!0-9,]*) return 1 ;;
+  esac
+  nocomma="${out//,/}"
+  [ $(( ${#out} - ${#nocomma} )) -eq 4 ] || return 1
+  printf '%s' "$out"
+}
+
 hook_main() { # <harness> <root>   (never prints; every failure returns 0)
-  local harness="$1" root="$2" payload ts key line dir f f1 cap
+  local harness="$1" root="$2" payload ts key line dir f f1 cap pkey usage u1 u2 u3 u4 u5
 
   payload="$(cat; printf x)"
   payload="${payload%x}"
@@ -421,6 +604,21 @@ hook_main() { # <harness> <root>   (never prints; every failure returns 0)
     return 0
   fi
 
+  usage='null,null,null,null,null'
+  if [ "$harness" = 'claude' ]; then
+    pkey=''
+    case "$line" in
+      *'"harness":"claude","event":"Stop","session"'*) pkey='transcript_path' ;;
+      *'"harness":"claude","event":"SubagentStop","session"'*) pkey='agent_transcript_path' ;;
+    esac
+    if [ -n "$pkey" ]; then
+      u1="$(usage_totals "$payload" "$pkey")" && usage="$u1"
+    fi
+  fi
+  IFS=',' read -r u1 u2 u3 u4 u5 <<< "$usage"
+  line="${line%\}}"
+  line="${line},\"usage_input\":${u1},\"usage_cache_write\":${u2},\"usage_cache_read\":${u3},\"usage_output\":${u4},\"usage_messages\":${u5}}"
+
   mkdir -p "$dir" 2>/dev/null || return 0
 
   cap="${AGENT_KIT_HOOK_LOG_MAX_BYTES:-}"
@@ -440,13 +638,13 @@ hook_exit() { # EXIT trap in hook mode: the one place the output contract is wri
   exit 0
 }
 
-run_summary() { # <root>
-  local root="$1" dir f f1
+run_summary() { # <root> <since-or-empty>
+  local root="$1" since="$2" dir f f1
   dir="${root}/${LOG_SUBDIR}"
   f="${dir}/events.jsonl"
   f1="${dir}/events.1.jsonl"
   cat "$f1" "$f" 2>/dev/null \
-    | awk "$SUMMARY_AWK" \
+    | awk -v since="$since" "$SUMMARY_AWK" \
     | sort -t "$(printf '\t')" -k1,1n -k2,2 \
     | HOOK_LOG_EVENTS_PATH="$f" awk "$SUMMARY_FORMAT_AWK"
 }
@@ -493,6 +691,8 @@ esac
 
 root_explicit=0
 root=""
+since=""
+since_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --root)
@@ -501,12 +701,26 @@ while [ $# -gt 0 ]; do
       root="$2"
       shift 2
       ;;
+    --since)
+      [ $# -ge 2 ] || { usage >&2; exit 2; }
+      case "$2" in
+        [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+        *) usage >&2; exit 2 ;;
+      esac
+      since_given=1
+      since="$2"
+      shift 2
+      ;;
     *)
       usage >&2
       exit 2
       ;;
   esac
 done
+if [ "$mode" = 'hook' ] && [ "$since_given" -eq 1 ]; then
+  usage >&2
+  exit 2
+fi
 if [ "$root_explicit" -eq 1 ] && [ -z "$root" ]; then
   usage >&2
   exit 2
@@ -533,5 +747,5 @@ else
   rootdir="$(default_root)"
 fi
 [ -n "$rootdir" ] || die 2 'cannot resolve root'
-run_summary "$rootdir"
+run_summary "$rootdir" "$since"
 exit 0

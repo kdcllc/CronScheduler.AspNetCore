@@ -22,7 +22,7 @@ public class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable
     public async Task<(Func<CancellationToken, Task> workItem, string workItemName, Action<Exception> onException)>
         DequeueAsync(CancellationToken cancellationToken)
     {
-        await _signal.WaitAsync(cancellationToken);
+        await _signal.WaitAsync(cancellationToken).ConfigureAwait(false);
         _workItems.TryDequeue(out var workItem);
         return workItem;
     }
@@ -44,9 +44,10 @@ public class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable
             throw new ArgumentNullException(nameof(workItem));
         }
 
+        // register first, so the item cannot be marked complete before it is counted.
+        _context.RegisterTask();
         _workItems.Enqueue((workItem, workItemName, onException));
         _signal.Release();
-        _context.RegisterTask();
     }
 
     public void QueueBackgroundWorkItem(Func<CancellationToken, Task> workItem, Action<Exception> onException)

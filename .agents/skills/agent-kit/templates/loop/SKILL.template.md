@@ -38,8 +38,8 @@ silently, if it is not. Relative paths used throughout this skill (`_memory/loop
 anything untracked is simply absent in the worktree, which is exactly what the preflight
 and the tracked-instance requirement exist to guarantee. When `LOOP_WORKTREE` is unset,
 the install default is `{{LOOP_WORKTREE_DEFAULT}}` (chosen at install); at `0`, cwd is
-the main tree, exactly as today. The
-protected-path and commit rules above are unchanged in both modes. The design default is
+the main tree. The
+protected-path and commit rules above apply in both modes. The design default is
 2 slots — not more — because subagent fan-out multiplies per-slot load, all slots share
 one account's rate-limit budget, and a provider-global breaker cooldown stalls every
 slot at once.
@@ -95,12 +95,12 @@ appearing alongside `error|status|http|rate|too many` on that SAME line — a ba
 Mechanism B, one machine: OPEN sleeps the remaining cooldown, then trials HALF-OPEN
 in the same iteration (no "slept pass", no loop restructure).
 
-CB1 carve-out + honest ceiling: a rate-limited pass never increments CB1's
+CB1 carve-out + honest ceiling: a rate-limited pass (other than a `timeout` or `capped` one) never increments CB1's
 `no_progress` counter — the breaker owns recovery for it instead, so the loop
 survives its own cooldowns. But chain exhaustion plus continued rate limits still
-ends the run via the ordinary failure paths: a fully rate-limited run now occupies
+ends the run via the ordinary failure paths: a fully rate-limited run occupies
 up to `MAX_ITER × 600s` (~100 minutes at the defaults of 10 iterations × 600s) before
-exiting, instead of dying in minutes.
+exiting.
 
 `LOOP_MODEL_FLAG` is per-CLI (`--model` for `claude`; default empty means the
 breaker still tracks state but never passes a model flag). Model IDs reach the CLI
@@ -108,15 +108,15 @@ command line via unquoted expansion alongside the rest of `$LOOP_CLI`, so they m
 contain no spaces or glob characters (unquoted expansion word-splits, and an unmatched
 glob MAY expand).
 
-Corrupted/unparseable state now fails SAFE instead of silently erasing protection.
-Three outcomes: a state file that is **absent** still seeds a fresh CLOSED state,
-unchanged; one that is **present but torn** (a concurrent writer caught mid-flight —
+Corrupted or unparseable state fails safe.
+Three outcomes: a state file that is **absent** seeds a fresh CLOSED state;
+one that is **present but torn** (a concurrent writer caught mid-flight —
 fails only the schema's terminator check) is re-read up to 3 times with a short
 backoff before being treated as still-invalid; a file that is **still invalid**
 after that — hand-corrupted, truncated, or missing a key — seeds **OPEN** with a
 fresh 600s cooldown (never CLOSED) plus a stderr warning, preserving whatever
-chain/model/counter fields still parse. Consequence, stated honestly: a
-hand-corrupted state file now costs one full cooldown before iteration 1 under
+chain/model/counter fields still parse. A
+hand-corrupted state file costs one full cooldown before iteration 1 under
 mechanism B — delete `_memory/loop/breaker-state.json` to clear it.
 
 Recovery keeps the model that proved itself: HALF-OPEN's 2nd consecutive success
@@ -124,9 +124,15 @@ closes onto the current (already-fallen-back) model — no snap-back to the chai
 preferred entry, which is what just got rate-limited. **Upward probe:** after a
 rate-limit fallback in CLOSED, the breaker schedules a probe of chain[0] — first delay
 1800 s, doubling on each failed probe with an 1800 s floor and 14400 s (4 h) cap; a
-successful probe stays on chain[0]; a failed probe restores the pre-probe model.
-Deleting `_memory/loop/breaker-state.json` is optional — it still resets the breaker
-if you want a clean slate.
+successful probe stays on chain[0]; a failed probe restores the pre-probe model
+exactly, including the omit-the-pin empty model at chain end. Breaker state
+carries `probeEpoch`, which advances on every chain advance, probe start and failed-probe
+restore (not on OPEN→HALF-OPEN, HALF-OPEN→CLOSED or a successful probe). Each slot
+captures the epoch at dispatch and the driver passes it to `breaker_record`; a result
+from an older epoch changes no state, so it neither closes nor fails a probe and never
+advances the chain twice. State files from 2.2.x and 2.3.x load as epoch 0. Deleting
+`_memory/loop/breaker-state.json` is optional — it still resets the breaker if you want
+a clean slate.
 `totalFallbacks` counts CLOSED→OPEN trips only — a HALF-OPEN re-trip advances the
 chain without incrementing it (a diagnostics caveat, not a bug).
 
@@ -198,7 +204,9 @@ treat that as a blocking issue (step 4). When creating `goal.md` under
 values with `ladder: auto` (alongside `align_docs` and `pull_request`). If the derived
 goal's tasks need to write outside the story's declared `writes:` set, that is also
 a blocking issue (step 4) — escalate it; never silently widen scope past what was
-declared.
+declared. Such paths include tests that pin the exact text the story changes and files
+that pin line numbers in a changed file when the story adds or removes lines above a
+pinned line, so the backlog author should declare them.
 
 All invariants hold unchanged: implementer/test-writer execute, `evaluator` verifies every
 task and the final audit, fixes are always re-evaluated, 3 evaluation cycles max per task,
@@ -216,7 +224,7 @@ backlog frontmatter and run configuration only (same naming as `goal.md`'s `phas
   enabled — a human or an opt-in final step runs `ship-pr` once to draft and create
   the PR/MR on the project's forge, or hand over. Control this with loop-level
   `pull_request` in run configuration (`pull_request: false` skips the ship step
-  with a logged skip, never silent); default remains opt-in as today.
+  with a logged skip, never silent); the default is opt-in.
 - **`ladder`** (per story, fixed `auto`): loop-created goals always set `ladder: auto`
   in `goal.md`'s `phases:` block so cycle-3 exhaustion, or an earlier repeated structural
   fix (early ladder entry), runs the continuation ladder unattended; the driver's attempt
@@ -289,6 +297,8 @@ a stderr run summary on exit (never in `--lint` mode). With `LOOP_ITER_TIMEOUT` 
 driver may interrupt a long iteration; with `LOOP_TAMPER_CHECK=fail` in worktree mode
 (`LOOP_WORKTREE=1`) it may quarantine a branch that deletes, skips, or weakens tests — slots
 must never do that to pass.
+When `LOOP_ITER_TIMEOUT` or a Claude Code spend limit (`LOOP_ITER_BUDGET_USD`, spliced as `--max-budget-usd`) is active, the dispatched prompt ends with a blank line and then: `This iteration stops at a wall-clock limit of <N>s and a spend limit of USD <X>. Keep <outbox>/attempt.md current as you work, so a stop leaves an accurate record.` Only the active limits are named: `<limits>` is `a wall-clock limit of <N>s`, `a spend limit of USD <X>`, or both joined by `and` (wall clock first). A Claude Code spend-limit stop (result subtype `error_max_budget_usd`) is recorded as ledger outcome `capped` and counted as `capped: N` in the run summary (stderr: `!!! slot <s>: iteration stopped at LOOP_ITER_BUDGET_USD — capped`; any other `error_*` subtype prints `!!! slot <s>: result subtype <subtype>`). It is handled like `timeout`, and `timeout` wins when both apply. It is not a quarantine reason; under `LOOP_WORKTREE=1` the branch may still be quarantined, as with `timeout`: reason `mismatch` when no ITERATION line was written, `abnormal` on a nonzero exit or a dirty worktree. Usage and cost from a Claude Code result envelope without `.result` (any `error_*` subtype) still count toward the `usage:` line and the run and story budgets.
+After each reap the driver also prints one stderr progress line, `Progress: <pct>% (<done>/<total> steps[, <B> blocked], metric v1); <story> attempt <n> <outcome>, <in flight>.`; its loop `metric v1` (steps are backlog stories) is defined in the `_loop/loop.sh` header.
 
 ## Output contract (the loop driver parses this)
 
