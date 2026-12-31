@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+    <Description>A jobs dashboard for CronScheduler: an embedded web UI and JSON API for ASP.NET Core applications, protected by your authorization policy.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CronScheduler.Extensions\CronScheduler.Extensions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\EndpointAuthorizationGuard.cs" Link="Internal\EndpointAuthorizationGuard.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\**\*" LogicalName="CronScheduler.Dashboard.Assets.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

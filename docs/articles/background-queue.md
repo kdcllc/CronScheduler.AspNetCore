@@ -1,3 +1,7 @@
+---
+description: "Run fire-and-forget work items one at a time with the CronScheduler background queue hosted service."
+---
+
 # Background queue
 
 The queue runs work items in a hosted service, one at a time.

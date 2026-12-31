@@ -22,6 +22,7 @@
 		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
 		<PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+		<PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
@@ -29,5 +30,10 @@
 		<PackageReference Include="Microsoft.Bcl.TimeProvider" />
 		<PackageReference Include="System.Diagnostics.DiagnosticSource" />
 		<PackageReference Include="Microsoft.NETCore.Platforms" />
+	</ItemGroup>
+
+	<!-- Ships the agent skill in the package (NuGet cache only; not contentFiles, so consumers get no files). -->
+	<ItemGroup>
+		<None Include="..\..\skills\cronscheduler\**\*.md" Pack="true" PackagePath="skills/cronscheduler/" Visible="false" />
 	</ItemGroup>
 </Project>

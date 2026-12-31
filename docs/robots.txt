@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kdcllc.github.io/CronScheduler.AspNetCore/sitemap.xml

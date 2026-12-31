@@ -81,6 +81,14 @@ builder.Services.AddOpenTelemetry()
         .AddMeter(CronSchedulerDiagnostics.MeterName)
         .AddConsoleExporter());
 
+// the dashboard is shown to any signed-in user (Identity allows self-registration), so live schedule edits stay off.
+builder.Services.AddCronSchedulerDashboard(o =>
+{
+    o.Title = "CronSchedulerApp jobs";
+    o.AllowScheduleEdits = false;
+});
+builder.Services.AddHealthChecks().AddCronScheduler();
+
 builder.Services.AddBackgroundQueuedService(applicationOnStopWaitForTasksToComplete: true);
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
@@ -110,10 +118,13 @@ app.UseStaticFiles();
 app.UseCookiePolicy();
 app.UseAuthentication();
 app.UseRouting();
+app.UseAuthorization();
 
 app.MapControllers();
 app.MapDefaultControllerRoute();
 app.MapRazorPages();
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization();
+app.MapHealthChecks("/healthz");
 
 // job control endpoints are unauthenticated, so they exist in development only.
 if (app.Environment.IsDevelopment())

@@ -15,7 +15,12 @@
 		<PackageReference Update="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(ExtensionsVersion)" />
 		<PackageReference Update="Microsoft.Extensions.Logging.Abstractions" Version="$(ExtensionsVersion)" />
 		<PackageReference Update="Microsoft.Extensions.DependencyInjection" Version="$(ExtensionsVersion)" />
+		<PackageReference Update="Microsoft.Extensions.Diagnostics.HealthChecks" Version="$(ExtensionsVersion)" />
 		<PackageReference Update="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="$(ExtensionsVersion)" />
+	</ItemGroup>
+
+	<ItemGroup Label="Dashboard and MCP">
+		<PackageReference Update="ModelContextProtocol.AspNetCore" Version="2.5.0" />
 	</ItemGroup>
 
 	<ItemGroup Label="Websiste">

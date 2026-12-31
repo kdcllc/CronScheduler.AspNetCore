@@ -2,6 +2,22 @@
 Change Log
 ===============================================================================
 
+## 5.1.0
+
+### Added
+
+- Monitoring API in `CronScheduler.Extensions.Monitoring`, registered by `AddScheduler`: `ISchedulerMonitor` (job snapshots, next occurrences), `IScheduleEditor` (validate and change schedules in memory, `ScheduleChanged` event), bounded in-memory run history (`SchedulerMonitorOptions`) and startup job results.
+- Health check: `AddHealthChecks().AddCronScheduler()`.
+- New package `CronScheduler.Dashboard` (`net10.0`): web dashboard and JSON API that refuse every request without an authorization policy.
+- New package `CronScheduler.Mcp` (`net10.0`): MCP endpoint and tools for AI agents.
+- Agent skill in `skills/cronscheduler`, packed into the `CronScheduler.Extensions` package, and a Claude Code plugin marketplace.
+- `CronSchedulerDashboardSample`, and the dashboard in `CronSchedulerApp` behind Identity.
+
+### Changed
+
+- `CronScheduler.Extensions` now depends on `Microsoft.Extensions.Diagnostics.HealthChecks`.
+- A failed `AddOrUpdate` with a new job instance on a scheduled job no longer replaces the registered instance; a later options reload keeps the old one.
+
 Version 5.0.1
 
 - Fixed: a configuration reload with an unknown `CronTimeZone` keeps the previous schedule and logs an error, instead of moving the job to local time. A job that started with an unknown zone rejects reloads until the zone is fixed.

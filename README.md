@@ -9,6 +9,12 @@
 [![CronScheduler.AspNetCore](https://img.shields.io/nuget/v/CronScheduler.AspNetCore.svg?label=CronScheduler.AspNetCore)](https://www.nuget.org/packages/CronScheduler.AspNetCore)
 [![CronScheduler.AspNetCore preview](https://img.shields.io/nuget/vpre/CronScheduler.AspNetCore.svg?label=preview)](https://www.nuget.org/packages/CronScheduler.AspNetCore/absoluteLatest)
 [![Downloads](https://img.shields.io/nuget/dt/CronScheduler.AspNetCore.svg)](https://www.nuget.org/packages/CronScheduler.AspNetCore)
+[![CronScheduler.Dashboard](https://img.shields.io/nuget/v/CronScheduler.Dashboard.svg?label=CronScheduler.Dashboard)](https://www.nuget.org/packages/CronScheduler.Dashboard)
+[![CronScheduler.Dashboard preview](https://img.shields.io/nuget/vpre/CronScheduler.Dashboard.svg?label=preview)](https://www.nuget.org/packages/CronScheduler.Dashboard/absoluteLatest)
+[![Downloads](https://img.shields.io/nuget/dt/CronScheduler.Dashboard.svg)](https://www.nuget.org/packages/CronScheduler.Dashboard)
+[![CronScheduler.Mcp](https://img.shields.io/nuget/v/CronScheduler.Mcp.svg?label=CronScheduler.Mcp)](https://www.nuget.org/packages/CronScheduler.Mcp)
+[![CronScheduler.Mcp preview](https://img.shields.io/nuget/vpre/CronScheduler.Mcp.svg?label=preview)](https://www.nuget.org/packages/CronScheduler.Mcp/absoluteLatest)
+[![Downloads](https://img.shields.io/nuget/dt/CronScheduler.Mcp.svg)](https://www.nuget.org/packages/CronScheduler.Mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE)
 
 **Documentation:** [kdcllc.github.io/CronScheduler.AspNetCore](https://kdcllc.github.io/CronScheduler.AspNetCore/)
@@ -16,6 +22,16 @@
 *Preview (prerelease) packages are published to nuget.org. Install the latest preview with `dotnet add package CronScheduler.Extensions --prerelease`.*
 
 ![I Stand With Israel](https://raw.githubusercontent.com/kdcllc/CronScheduler.AspNetCore/master/img/IStandWithIsrael.png)
+
+## Contents
+
+- [Installation](https://github.com/kdcllc/CronScheduler.AspNetCore#installation)
+- [Quick start](https://github.com/kdcllc/CronScheduler.AspNetCore#quick-start)
+- [Monitoring and health checks](https://github.com/kdcllc/CronScheduler.AspNetCore#monitoring-and-health-checks)
+- [Jobs dashboard](https://github.com/kdcllc/CronScheduler.AspNetCore#jobs-dashboard)
+- [MCP server for AI agents](https://github.com/kdcllc/CronScheduler.AspNetCore#mcp-server-for-ai-agents)
+- [AI agent skill](https://github.com/kdcllc/CronScheduler.AspNetCore#ai-agent-skill)
+- [Demo applications](https://github.com/kdcllc/CronScheduler.AspNetCore#demo-applications)
 
 ## Summary
 
@@ -40,6 +56,7 @@ But that's not all! We've also introduced **IStartupJob**, allowing for async in
 * Startup validation of job configuration
 * Traces and metrics for OpenTelemetry
 * Testable with `TimeProvider`, and ready for Native AOT
+* Run history, a health check, a web dashboard and an MCP server for AI agents
 
 **Join the CronScheduler community today and start simplifying your application's scheduling needs!**
 
@@ -59,6 +76,13 @@ Use the [contact form](https://kingdavidconsulting.com/contact?utm_source=nuget&
 If you like or are using this project to learn or start your solution, please give it a star. Thanks!
 
 ## Installation
+
+| Package | Version | Contents | Targets |
+|---|---|---|---|
+| [CronScheduler.Extensions](https://www.nuget.org/packages/CronScheduler.Extensions) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Extensions.svg)](https://www.nuget.org/packages/CronScheduler.Extensions) | Scheduler, startup jobs, background queue, monitoring, health check | `net10.0`, `netstandard2.0` |
+| [CronScheduler.AspNetCore](https://www.nuget.org/packages/CronScheduler.AspNetCore) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.AspNetCore.svg)](https://www.nuget.org/packages/CronScheduler.AspNetCore) | Legacy `IWebHost` extension | `net10.0`, `netstandard2.0` |
+| [CronScheduler.Dashboard](https://www.nuget.org/packages/CronScheduler.Dashboard) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Dashboard.svg)](https://www.nuget.org/packages/CronScheduler.Dashboard) | [Web dashboard and JSON API](https://github.com/kdcllc/CronScheduler.AspNetCore#jobs-dashboard) | `net10.0` |
+| [CronScheduler.Mcp](https://www.nuget.org/packages/CronScheduler.Mcp) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Mcp.svg)](https://www.nuget.org/packages/CronScheduler.Mcp) | [MCP endpoint for AI agents](https://github.com/kdcllc/CronScheduler.AspNetCore#mcp-server-for-ai-agents) | `net10.0` |
 
 - Install package for any .NET Generic Host (`IHost`) app, including ASP.NET Core `WebApplication` on .NET 10, with .NET CLI. `app.RunStartupJobsAsync()` comes from this package. Targets: `net10.0` and `netstandard2.0`.
 
@@ -305,10 +329,246 @@ public class GreetingJob : IScheduledJob
 }
 ```
 
+## Monitoring and health checks
+
+`AddScheduler` registers two services in `CronScheduler.Extensions.Monitoring`:
+
+- `ISchedulerMonitor`: `GetJobs`, `GetJob`, `GetRuns` (newest first), `GetNextOccurrences` and `GetStartupJobs`.
+- `IScheduleEditor`: `Validate` (changes nothing), `UpdateSchedule` and the `ScheduleChanged` event, for apps that want to persist an edit. Bad schedule input returns a result with `Succeeded` set to `false` and an `Error`.
+
+```csharp
+app.MapGet("/jobs", (ISchedulerMonitor monitor) => monitor.GetJobs()).RequireAuthorization();
+```
+
+Run history is kept in memory. Configure it with `services.Configure<SchedulerMonitorOptions>`.
+
+| `SchedulerMonitorOptions` | Default | Meaning |
+|---|---|---|
+| `HistorySize` | `50` | Runs kept per job, 1 to 1000 |
+| `CaptureExceptionDetails` | `true` | Keep the full exception text in `ErrorDetail` |
+| `MaxErrorDetailLength` | `8192` | Longest `ErrorDetail`, 256 to 65536 |
+
+Exception details can hold sensitive data such as file paths, and the dashboard and the MCP tools return them. Set `CaptureExceptionDetails` to `false` to omit `ErrorDetail`; the error type and message are still recorded.
+
+**State is per process instance.** Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart. An options reload of a job also replaces a live edit of its schedule.
+
+The health check reports jobs that fail repeatedly and failed startup jobs. It requires `AddScheduler`.
+
+```csharp
+builder.Services.AddHealthChecks().AddCronScheduler();
+
+app.MapHealthChecks("/health");
+```
+
+`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`.
+
+| `CronSchedulerHealthCheckOptions` | Default | Meaning |
+|---|---|---|
+| `DegradedFailureThreshold` | `1` | Consecutive failures that report `Degraded` |
+| `UnhealthyFailureThreshold` | `3` | Consecutive failures that report `Unhealthy` |
+| `IgnorePausedJobs` | `true` | Paused jobs do not affect the status |
+| `FailedStartupJobIsDegraded` | `true` | A failed startup job reports `Degraded` |
+
+## Jobs dashboard
+
+![CronScheduler dashboard](https://raw.githubusercontent.com/kdcllc/CronScheduler.AspNetCore/master/img/dashboard.png)
+
+The `CronScheduler.Dashboard` package (`net10.0`) serves a web page and a JSON API from your app: job state, search and filter, run history, next occurrences, trigger, pause and resume, live schedule edits and startup job results.
+
+```bash
+dotnet add package CronScheduler.Dashboard
+```
+
+After `AddScheduler`, two lines add the dashboard:
+
+```csharp
+builder.Services.AddCronSchedulerDashboard();
+
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization("CronAdmins");
+```
+
+The app supplies authentication and the policy; the package has no login page. A complete `Program.cs` with cookie authentication:
+
+```csharp
+using CronScheduler.Extensions.Scheduler;
+using Microsoft.AspNetCore.Authentication.Cookies;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+builder.Services.AddAuthorizationBuilder().AddPolicy("CronAdmins", p => p.RequireRole("admin"));
+builder.Services.AddScheduler(b => b.AddJob<CleanupJob>(configure: o => o.CronSchedule = "0 * * * *"));
+builder.Services.AddCronSchedulerDashboard(o => o.Title = "My jobs");
+
+var app = builder.Build();
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization("CronAdmins");
+await app.RunAsync();
+
+public class CleanupJob : IScheduledJob
+{
+    public string Name => nameof(CleanupJob);
+
+    public Task ExecuteAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+```
+
+### Why it fails closed
+
+The dashboard can run, pause and reschedule jobs, so it is never open by default, including in Development. With no authorization policy on the endpoint (no `RequireAuthorization` and no fallback policy), or with `AllowAnonymous`, every request gets `403`.
+
+A host that calls `UseRouting()` explicitly must call `app.UseAuthorization()` after it, otherwise protected endpoints return `500`. Do not set `SuppressCheckForUnhandledSecurityMetadata` to hide that error.
+
+### Dashboard options
+
+Set them with `AddCronSchedulerDashboard(o => ...)`.
+
+| `CronSchedulerDashboardOptions` | Default | Meaning |
+|---|---|---|
+| `Title` | `CronScheduler` | Title shown by the dashboard |
+| `ReadOnly` | `false` | Reject trigger, pause, resume and schedule changes with `403` |
+| `AllowScheduleEdits` | `true` | Allow schedule changes |
+| `RefreshIntervalSeconds` | `5` | How often the page reloads its data, 1 to 300 |
+
+### Dashboard JSON API
+
+Paths are relative to the mapped pattern (`/cron` by default). Every endpoint is behind the same authorization. Every `POST` and `PUT` also needs the header `X-CronScheduler-Dashboard: 1`, otherwise it gets `400`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/` | The dashboard page |
+| `GET` | `/assets/{file}` | Script and style sheet of the page |
+| `GET` | `/api/config` | `title`, `readOnly`, `allowScheduleEdits`, `refreshIntervalSeconds`, `version` |
+| `GET` | `/api/jobs` | All jobs |
+| `GET` | `/api/jobs/{name}` | One job, `404` when unknown |
+| `GET` | `/api/jobs/{name}/runs` | Run history, newest first |
+| `GET` | `/api/jobs/{name}/occurrences` | Next times; `?count=` 1 to 100, default 5 |
+| `GET` | `/api/startup-jobs` | Startup job results |
+| `POST` | `/api/jobs/{name}/trigger` | Run now; returns `{ "accepted": true }` or `false` |
+| `POST` | `/api/jobs/{name}/pause` | Pause; `204` |
+| `POST` | `/api/jobs/{name}/resume` | Resume; `204` |
+| `POST` | `/api/schedule/validate` | Check a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC", "count": 5 }`; an omitted zone means the server's local time zone |
+| `PUT` | `/api/jobs/{name}/schedule` | Change a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC" }` with `Content-Type: application/json`; omit `cronTimeZone` to keep the job's current time zone; `400` when invalid |
+
+## MCP server for AI agents
+
+The `CronScheduler.Mcp` package (`net10.0`) exposes the jobs to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io/), using stateless streamable HTTP.
+
+```bash
+dotnet add package CronScheduler.Mcp
+```
+
+```csharp
+builder.Services.AddCronSchedulerMcp(o => o.ReadOnly = true);
+
+app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronscheduler
+```
+
+`MapCronSchedulerMcp` fails closed like the dashboard: without an authorization policy every request gets `403`. Call `AddScheduler` first. The note about `UseRouting()` in [Why it fails closed](https://github.com/kdcllc/CronScheduler.AspNetCore#why-it-fails-closed) applies here too.
+
+> **Warning:** an app with its own MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. That endpoint, mapped with your own `MapMcp`, is **not guarded**: chain `RequireAuthorization` on it, or anonymous callers can run and pause jobs.
+
+| `CronSchedulerMcpOptions` | Default | Meaning |
+|---|---|---|
+| `ReadOnly` | `false` | Register only the read tools |
+| `AllowScheduleEdits` | `false` | Add `update_job_schedule` (no effect when `ReadOnly`) |
+| `MaxRuns` | `20` | Default and maximum number of runs from `get_job_runs`, 1 to 100 |
+
+| Tool | Arguments | Available |
+|---|---|---|
+| `list_jobs` | none | always |
+| `get_job` | `name` | always |
+| `get_job_runs` | `name`, `limit` (optional) | always |
+| `get_next_occurrences` | `name`, `count` (default 5) | always |
+| `list_startup_jobs` | none | always |
+| `validate_schedule` | `cronSchedule`, `cronTimeZone` (optional; an omitted zone means the server's local time zone), `count` (default 5) | always |
+| `trigger_job` | `name` | unless `ReadOnly` |
+| `pause_job` | `name` | unless `ReadOnly` |
+| `resume_job` | `name` | unless `ReadOnly` |
+| `update_job_schedule` | `name`, `cronSchedule`, `cronTimeZone` (optional; omit `cronTimeZone` to keep the job's current time zone) | `AllowScheduleEdits` and not `ReadOnly` |
+
+### Connect a client
+
+The examples use a bearer token, so the app needs a scheme that accepts it, such as JWT bearer. Replace the URL with yours. Never commit a token.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http cronscheduler https://localhost:5001/mcp/cronscheduler --header "Authorization: Bearer $CRON_TOKEN"
+```
+
+VS Code, `.vscode/mcp.json`:
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "cron-token", "description": "CronScheduler MCP bearer token", "password": true }],
+  "servers": {
+    "cronscheduler": {
+      "type": "http",
+      "url": "https://localhost:5001/mcp/cronscheduler",
+      "headers": { "Authorization": "Bearer ${input:cron-token}" }
+    }
+  }
+}
+```
+
+Cursor, `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "cronscheduler": {
+      "url": "https://localhost:5001/mcp/cronscheduler",
+      "headers": { "Authorization": "Bearer ${env:CRON_TOKEN}" }
+    }
+  }
+}
+```
+
+## AI agent skill
+
+An Agent Skill in [`skills/cronscheduler`](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/skills/cronscheduler) teaches coding agents how to use the library. Get it in one of these ways.
+
+With the [skills](https://skills.sh/) CLI:
+
+```bash
+npx skills add kdcllc/CronScheduler.AspNetCore
+```
+
+As a Claude Code plugin:
+
+```text
+/plugin marketplace add kdcllc/CronScheduler.AspNetCore
+/plugin install cronscheduler@cronscheduler
+```
+
+From the NuGet cache: the `CronScheduler.Extensions` package carries the skill that matches its version. It is not added to your project; copy it, for example into the Claude Code skills folder:
+
+```bash
+mkdir -p .claude/skills
+cp -r ~/.nuget/packages/cronscheduler.extensions/<version>/skills/cronscheduler .claude/skills/
+```
+
+Or paste this into your `AGENTS.md` or `.github/copilot-instructions.md`:
+
+```markdown
+## CronScheduler
+
+This project schedules jobs with CronScheduler. Before you add or change a job, the dashboard,
+the MCP endpoint or health checks, read the skill in the NuGet cache:
+`~/.nuget/packages/cronscheduler.extensions/<version>/skills/cronscheduler/SKILL.md`
+(online: https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/skills/cronscheduler).
+
+- A job's `Name` must equal the name it is registered with (by default the class name).
+- Each job reads `SchedulerJobs:{jobName}` from configuration and needs a `CronSchedule`.
+- Always chain `RequireAuthorization` on the dashboard and MCP endpoints.
+- Run history, pause state and live schedule edits are per process instance.
+```
+
 ## Demo Applications
 
 - [CronSchedulerWorker](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerWorker) - this example demonstrates how to use `CronScheduler` with new Microsoft .NET Core Workers Template
-- [CronSchedulerApp](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp) - this example demonstrates how to use `CronScheduler` with AspNetCore applications.
+- [CronSchedulerApp](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp) - this example demonstrates how to use `CronScheduler` with AspNetCore applications. It also hosts the dashboard at `/cron` behind its Identity login.
+- [CronSchedulerDashboardSample](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerDashboardSample) - a minimal API app with the dashboard, the MCP endpoint and the health check, with demo jobs and demo-only authentication. Run it with `dotnet run --project src/CronSchedulerDashboardSample` and open <http://localhost:5080/cron/>.
 
 There are two ways that options and jobs can be registered within the Scheduler Jobs.
 
@@ -526,7 +786,7 @@ dotnet test --project test/CronScheduler.UnitTest/CronScheduler.UnitTest.csproj 
 python3 build/coverage-check.py "TestResults/coverage.cobertura.xml"
 ```
 
-Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% and writes the coverage summary to the job page; pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally.
+Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`, `CronScheduler.Dashboard`, `CronScheduler.Mcp`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% and writes the coverage summary to the job page; pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally.
 
 ## Contributing
 

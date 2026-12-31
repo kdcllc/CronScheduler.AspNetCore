@@ -1,3 +1,7 @@
+---
+description: "Run async startup jobs, such as database migrations, before a .NET app starts serving requests."
+---
+
 # Startup jobs
 
 A startup job runs before the application starts to serve requests. A common use is a database migration.

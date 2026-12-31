@@ -157,6 +157,13 @@ internal static partial class LoggerExtensions
     public static partial void StartupInitializationFailed(this ILogger logger, string name, string ex);
 
     [LoggerMessage(
+        EventId = 123,
+        EventName = "ScheduleChangedHandlerFailed",
+        Level = LogLevel.Error,
+        Message = "[Job][{jobName}] a ScheduleChanged handler failed. The schedule change is applied.")]
+    public static partial void ScheduleChangedHandlerFailed(this ILogger logger, string jobName, Exception exception);
+
+    [LoggerMessage(
         EventId = 103,
         EventName = "JobTimeZoneFailedParsing",
         Level = LogLevel.Error,

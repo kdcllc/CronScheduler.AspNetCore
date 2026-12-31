@@ -3,9 +3,11 @@ using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CronScheduler.Extensions.Internal;
 using CronScheduler.Extensions.StartupInitializer;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -30,7 +32,12 @@ public static class StartupJobsServiceCollectionExtensions
     /// <returns></returns>
     public static IServiceCollection AddStartupJobInitializer(this IServiceCollection services)
     {
-        services.TryAddTransient<StartupJobInitializer>();
+        services.TryAddSingleton<StartupJobHistory>();
+        services.TryAddTransient(sp => new StartupJobInitializer(
+            sp.GetServices<IStartupJob>(),
+            sp.GetRequiredService<ILoggerFactory>(),
+            sp.GetRequiredService<StartupJobHistory>(),
+            sp.GetService<TimeProvider>()));
         return services;
     }
 

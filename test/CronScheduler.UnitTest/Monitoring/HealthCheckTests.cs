@@ -1,0 +1,103 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+using CronScheduler.Extensions.Monitoring;
+using CronScheduler.Extensions.StartupInitializer;
+using CronScheduler.UnitTest.TestJobs;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+using Xunit;
+
+using static CronScheduler.UnitTest.TestJobs.SchedulerHarness;
+
+namespace CronScheduler.UnitTest.Monitoring;
+
+public class HealthCheckTests
+{
+    [Fact]
+    public async Task Thresholds_Data_And_Paused_Jobs()
+    {
+        var job = new ProbeJob("flaky") { Throw = new InvalidOperationException() };
+        await using var h = await StartAsync(job, o =>
+        {
+            o.DegradedFailureThreshold = 2;
+            o.UnhealthyFailureThreshold = 3;
+        });
+
+        await FailAsync(h, job, 1);
+        var entry = await CheckAsync(h);
+        Assert.Equal(HealthStatus.Healthy, entry.Status);
+        Assert.Empty(entry.Data);
+
+        await FailAsync(h, job, 2);
+        entry = await CheckAsync(h);
+        Assert.Equal(HealthStatus.Degraded, entry.Status);
+        Assert.Equal(2, entry.Data["flaky"]);
+        Assert.Contains("flaky", entry.Description);
+        Assert.Contains("tag", entry.Tags);
+
+        await FailAsync(h, job, 3);
+        Assert.Equal(HealthStatus.Unhealthy, (await CheckAsync(h)).Status);
+
+        Assert.True(h.Control.Pause(job.Name));
+        Assert.Equal(HealthStatus.Healthy, (await CheckAsync(h)).Status);
+    }
+
+    [Fact]
+    public async Task Paused_Jobs_Count_When_Not_Ignored_And_Defaults_Degrade_On_First_Failure()
+    {
+        var job = new ProbeJob("flaky") { Throw = new InvalidOperationException() };
+        await using var h = await StartAsync(job, o => o.IgnorePausedJobs = false);
+
+        await FailAsync(h, job, 1);
+        Assert.True(h.Control.Pause(job.Name));
+
+        Assert.Equal(HealthStatus.Degraded, (await CheckAsync(h)).Status);
+    }
+
+    [Theory]
+    [InlineData(true, HealthStatus.Degraded)]
+    [InlineData(false, HealthStatus.Healthy)]
+    public async Task Failed_Startup_Job(bool degraded, HealthStatus expected)
+    {
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            s.AddScheduler();
+            s.AddStartupJobInitializer(() => Task.FromException(new InvalidOperationException()));
+            s.AddHealthChecks().AddCronScheduler(tags: new[] { "tag" }, configure: o => o.FailedStartupJobIsDegraded = degraded);
+        });
+        await h.Services.GetRequiredService<StartupJobInitializer>().StartJobsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, (await CheckAsync(h)).Status);
+    }
+
+    private static async Task<SchedulerHarness> StartAsync(ProbeJob job, Action<CronSchedulerHealthCheckOptions> configure)
+    {
+        var h = SchedulerHarness.Create(s =>
+        {
+            Instance(job, Cron("0 0 1 1 *"))(s);
+            s.AddHealthChecks().AddCronScheduler(tags: new[] { "tag" }, configure: configure);
+        });
+        await h.StartAsync();
+
+        return h;
+    }
+
+    private static async Task FailAsync(SchedulerHarness h, ProbeJob job, int total)
+    {
+        var monitor = h.Services.GetRequiredService<ISchedulerMonitor>();
+        Assert.True(await h.Control.TriggerAsync(job.Name, TestContext.Current.CancellationToken));
+        await UntilAsync(() => monitor.GetJob(job.Name)!.TotalRuns == total && !monitor.GetJob(job.Name)!.IsRunning);
+    }
+
+    private static async Task<HealthReportEntry> CheckAsync(SchedulerHarness h)
+    {
+        var report = await h.Services.GetRequiredService<HealthCheckService>()
+            .CheckHealthAsync(TestContext.Current.CancellationToken);
+
+        return report.Entries["cronscheduler"];
+    }
+}

@@ -1,6 +1,12 @@
+---
+description: "Use CronScheduler with Native AOT on .NET 10, including job options binding."
+---
+
 # Native AOT
 
 The `net10.0` build is AOT compatible.
+
+The [`CronScheduler.Dashboard`](dashboard.md) package is AOT compatible too. Pull request CI publishes a dashboard canary with Native AOT and runs it. The [`CronScheduler.Mcp`](mcp.md) package is not verified for AOT.
 
 `AddJob<TJob>` works as is.
 

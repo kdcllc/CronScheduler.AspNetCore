@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Extensions.Scheduler;
 
 using Microsoft.Extensions.Configuration;
@@ -38,11 +40,55 @@ await host.StartAsync();
 
 var allRan = await Task.WhenAny(ran.All, Task.Delay(TimeSpan.FromSeconds(10))) == ran.All;
 
+var monitoringFailure = await CheckMonitoringAsync(host.Services);
+
 await host.StopAsync();
 
 Console.WriteLine(allRan ? "All jobs ran." : $"Jobs did not all run. Ran: {ran}");
+Console.WriteLine(monitoringFailure ?? "Monitoring works.");
 
-return allRan ? 0 : 1;
+return allRan && monitoringFailure == null ? 0 : 1;
+
+// returns null when monitoring and live schedule edits work, otherwise what is wrong.
+static async Task<string?> CheckMonitoringAsync(IServiceProvider services)
+{
+    const string job = nameof(TypedJob);
+    var monitor = services.GetRequiredService<ISchedulerMonitor>();
+    var editor = services.GetRequiredService<IScheduleEditor>();
+    var control = services.GetRequiredService<ISchedulerControl>();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+    // the job may be running on its own schedule, which rejects the trigger.
+    while (!await control.TriggerAsync(job))
+    {
+        await Task.Delay(20, timeout.Token);
+    }
+
+    while (!monitor.GetRuns(job).Any(r => r.Trigger == JobTrigger.Manual && r.Status == JobRunStatus.Succeeded && r.Duration != null))
+    {
+        await Task.Delay(20, timeout.Token);
+    }
+
+    var validated = editor.Validate("*/5 * * * *", null);
+
+    if (!validated.Succeeded || validated.NextOccurrences.Count != 5)
+    {
+        return $"Validate failed: {validated.Error}";
+    }
+
+    var updated = editor.UpdateSchedule(job, "*/5 * * * *", null);
+
+    if (!updated.Succeeded)
+    {
+        return $"UpdateSchedule failed: {updated.Error}";
+    }
+
+    var snapshot = monitor.GetJob(job);
+
+    return snapshot is { ScheduleOverridden: true, CronSchedule: "*/5 * * * *" } && snapshot.JobType == typeof(TypedJob).FullName
+        ? null
+        : "The snapshot does not show the edit.";
+}
 
 internal sealed class RunTracker
 {

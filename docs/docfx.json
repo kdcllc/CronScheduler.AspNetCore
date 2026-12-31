@@ -5,7 +5,9 @@
         {
           "src": "../src",
           "files": [
-            "CronScheduler.Extensions/CronScheduler.Extensions.csproj"
+            "CronScheduler.Extensions/CronScheduler.Extensions.csproj",
+            "CronScheduler.Dashboard/CronScheduler.Dashboard.csproj",
+            "CronScheduler.Mcp/CronScheduler.Mcp.csproj"
           ]
         }
       ],
@@ -41,8 +43,17 @@
         "files": [
           "articles/**.md",
           "articles/**/toc.yml",
-          "toc.yml",
-          "index.md"
+          "toc.yml"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "files": [
+          "index.html",
+          "assets/**",
+          "images/**",
+          "robots.txt"
         ]
       }
     ],
@@ -53,9 +64,13 @@
     ],
     "globalMetadata": {
       "_appTitle": "CronScheduler",
-      "_appFooter": "CronScheduler is released under the <a href=\"https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE\">MIT license</a>. <a href=\"https://github.com/kdcllc/CronScheduler.AspNetCore\">GitHub</a>",
-      "_enableSearch": true
+      "_appLogoPath": "assets/icon.png",
+      "_appFaviconPath": "assets/icon.png",
+      "_appFooter": "<style>#logo{width:32px;height:32px;margin-right:.5rem}</style>CronScheduler is released under the <a href=\"https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE\">MIT license</a>. <a href=\"https://github.com/kdcllc/CronScheduler.AspNetCore\">GitHub</a>",
+      "_enableSearch": true,
+      "_description": "Documentation for CronScheduler, a lightweight .NET cron job scheduler with a web dashboard, MCP tools for AI agents and health checks."
     },
+    "fileMetadata": { "_description": { "articles/**.md": "" } },
     "sitemap": {
       "baseUrl": "https://kdcllc.github.io/CronScheduler.AspNetCore/"
     }

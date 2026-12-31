@@ -1,3 +1,7 @@
+---
+description: "Free and paid support for CronScheduler."
+---
+
 # Support
 
 ## Free

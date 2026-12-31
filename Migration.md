@@ -2,6 +2,48 @@
 
 This document provide with direction for migration between different version of the library.
 
+## Migration from 5.0 → 5.1
+
+There is no breaking change. Existing code compiles and runs.
+
+### New dependency
+
+`CronScheduler.Extensions` now depends on `Microsoft.Extensions.Diagnostics.HealthChecks`.
+
+### Failed `AddOrUpdate`
+
+A failed `AddOrUpdate` with a new job instance on a scheduled job no longer replaces the registered instance. A later options reload keeps the old one.
+
+### Opt in to the dashboard
+
+```bash
+dotnet add package CronScheduler.Dashboard
+```
+
+```csharp
+builder.Services.AddCronSchedulerDashboard();
+
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization();
+```
+
+### Opt in to the MCP endpoint
+
+```bash
+dotnet add package CronScheduler.Mcp
+```
+
+```csharp
+builder.Services.AddCronSchedulerMcp();
+
+app.MapCronSchedulerMcp().RequireAuthorization();
+```
+
+Both packages target `net10.0` only and need authentication that your app already configures. Both endpoints answer `403` without an authorization policy. See the [README](https://github.com/kdcllc/CronScheduler.AspNetCore#jobs-dashboard).
+
+### Live schedule edits are not persisted
+
+A schedule changed through `IScheduleEditor`, the dashboard or MCP is kept in memory, for one process instance. A restart loses it, and an options reload of the job replaces it. Subscribe to `ScheduleChanged` to persist it yourself.
+
 ## Migration from 4.x → 5.0
 
 `IScheduledJob` did not change, so existing jobs still compile. Some defaults and behaviors did change. Job settings below can be set in configuration (`SchedulerJobs:{jobName}`) or with `configure`.

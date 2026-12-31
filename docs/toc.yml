@@ -1,5 +1,5 @@
 - name: Home
-  href: index.md
+  href: index.html
 - name: Guides
   href: articles/
 - name: API

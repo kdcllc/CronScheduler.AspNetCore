@@ -22,18 +22,21 @@ internal sealed class JobRunner
     private readonly IServiceProvider _services;
     private readonly ILogger<JobRunner> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly RunHistoryStore? _history;
     private long _sequence;
 
     public JobRunner(
         ISchedulerRegistration registrations,
         IServiceProvider services,
         ILogger<JobRunner> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        RunHistoryStore? history = null)
     {
         _registrations = registrations ?? throw new ArgumentNullException(nameof(registrations));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _history = history;
     }
 
     /// <summary>
@@ -126,6 +129,22 @@ internal sealed class JobRunner
         lock (state.Gate)
         {
             action();
+        }
+    }
+
+    /// <summary>
+    /// Gets the number of active runs of the job and whether a run is queued.
+    /// </summary>
+    internal (int ActiveRuns, bool HasPendingRun) GetActivity(string jobName)
+    {
+        if (!_states.TryGetValue(jobName, out var state))
+        {
+            return (0, false);
+        }
+
+        lock (state.Gate)
+        {
+            return (state.Runs.Count, state.Pending != null);
         }
     }
 
@@ -261,12 +280,15 @@ internal sealed class JobRunner
 
         var startTimestamp = _timeProvider.GetTimestamp();
         var failed = false;
+        RunHistoryStore.Run? record = null;
 
         try
         {
             var startTime = _timeProvider.GetUtcNow();
 
             CronSchedulerInstrumentation.RecordStartDelay(jobName, trigger, startTime - request.ScheduledTime);
+
+            record = _history?.Start(jobName, runId, request.Trigger, request.ScheduledTime, startTime);
 
             var execution = job is DescriptorJob descriptorJob
                 ? descriptorJob.ExecuteAsync(jobName, runId, request.Trigger, request.ScheduledTime, startTime, request.StoppingToken)
@@ -277,6 +299,7 @@ internal sealed class JobRunner
         catch (Exception ex)
         {
             failed = true;
+            RecordCompletion(record, startTimestamp, ex, request.StoppingToken);
             CronSchedulerInstrumentation.SetError(activity, ex);
             RecordEnd(jobName, trigger, startTimestamp, countActive, ex);
 
@@ -295,8 +318,21 @@ internal sealed class JobRunner
 
         if (!failed)
         {
+            RecordCompletion(record, startTimestamp, null, request.StoppingToken);
             RecordEnd(jobName, trigger, startTimestamp, countActive, null);
         }
+    }
+
+    private void RecordCompletion(RunHistoryStore.Run? record, long startTimestamp, Exception? error, CancellationToken stoppingToken)
+    {
+        if (record == null)
+        {
+            return;
+        }
+
+        var canceled = error is OperationCanceledException && stoppingToken.IsCancellationRequested;
+
+        _history!.Complete(record, _timeProvider.GetUtcNow(), _timeProvider.GetElapsedTime(startTimestamp), error, canceled);
     }
 
     private void RecordEnd(string jobName, string trigger, long startTimestamp, bool countActive, Exception? error)

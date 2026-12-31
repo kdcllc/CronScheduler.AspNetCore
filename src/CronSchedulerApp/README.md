@@ -31,6 +31,16 @@ This application demonstrates how to use scheduled jobs in an ASP.NET Core web a
 - In Development only, `POST /jobs/{name}/trigger`, `/pause` and `/resume` control jobs through `ISchedulerControl`. The trigger endpoint returns 202 when the run is started or queued, 404 for an unknown job name, and 409 when the run is dropped, for example when `Skip` finds a run already active, the `QueueOne` pending slot is full, or the host is stopping.
 - OpenTelemetry writes the `CronScheduler` traces and metrics to the console.
 
+### Jobs dashboard
+
+The application hosts the CronScheduler dashboard at `/cron`, behind its ASP.NET Core Identity login.
+
+1. Run the application, then register or sign in.
+2. Open `/cron`, or use the `Jobs dashboard` link in the navigation bar.
+3. Check the scheduler health at `/healthz`.
+
+Any signed-in user can see the dashboard and can trigger, pause and resume jobs from it (`ReadOnly` keeps its default `false`). Identity allows self-registration, so live schedule edits are turned off (`AllowScheduleEdits = false`).
+
 ### Job Details
 
 #### SeedDatabaseStartupJob
