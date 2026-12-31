@@ -51,6 +51,7 @@ internal sealed class DescriptorJob : IScheduledJob
     private readonly ILogger<DescriptorJob>? _logger;
     private readonly object _gate = new object();
     private IScheduledJob? _rootInstance;
+    private Type? _runtimeType;
     private bool _tracked;
 
     public DescriptorJob(JobDescriptor descriptor, IServiceProvider root)
@@ -65,6 +66,12 @@ internal sealed class DescriptorJob : IScheduledJob
     public string Name => _descriptor.Name;
 
     public bool UseScopePerRun { get; set; } = true;
+
+    /// <summary>
+    /// Gets the registered job type. When that is an interface or abstract type, it is the type of the
+    /// instance that the first run resolved, once there was a run.
+    /// </summary>
+    public Type JobType => Volatile.Read(ref _runtimeType) ?? _descriptor.ImplementationType;
 
     public Task ExecuteAsync(CancellationToken cancellationToken)
     {
@@ -84,6 +91,7 @@ internal sealed class DescriptorJob : IScheduledJob
         if (!UseScopePerRun)
         {
             var instance = GetRootInstance();
+            RecordRuntimeType(instance);
 
             await InvokeAsync(instance, _root, jobName, runId, trigger, scheduledTime, startTime, cancellationToken)
                 .ConfigureAwait(false);
@@ -97,6 +105,8 @@ internal sealed class DescriptorJob : IScheduledJob
         try
         {
             var job = _descriptor.Resolve(scope.ServiceProvider);
+            RecordRuntimeType(job);
+
             var jobFailed = true;
 
             try
@@ -181,6 +191,15 @@ internal sealed class DescriptorJob : IScheduledJob
                 _root.GetRequiredService<FactoryJobDisposer>().Add(_rootInstance);
                 _tracked = true;
             }
+        }
+    }
+
+    private void RecordRuntimeType(IScheduledJob job)
+    {
+        // an interface is abstract too. A concrete registered type is already the answer.
+        if (_descriptor.ImplementationType.IsAbstract)
+        {
+            Interlocked.CompareExchange(ref _runtimeType, job.GetType(), null);
         }
     }
 

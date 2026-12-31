@@ -1,12 +1,16 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 using CronScheduler.Dashboard;
+using CronScheduler.Extensions.Monitoring;
+using CronScheduler.Extensions.StartupInitializer;
 using CronScheduler.UnitTest.TestJobs;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +22,22 @@ namespace CronScheduler.UnitTest.Dashboard;
 public class DashboardApiTests
 {
     private const string Job = "/cron/api/jobs/report%20job";
+
+    public static TheoryData<string, string> QueryRoutes => new()
+    {
+        { "GET", "/cron/api/job" },
+        { "GET", "/cron/api/job/runs" },
+        { "GET", "/cron/api/job/occurrences" },
+        { "POST", "/cron/api/job/trigger" },
+        { "POST", "/cron/api/job/pause" },
+        { "POST", "/cron/api/job/resume" },
+        { "PUT", "/cron/api/job/schedule" }
+    };
+
+    private static string? Body(string method)
+    {
+        return method == "PUT" ? "{\"cronSchedule\":\"*/5 * * * *\"}" : null;
+    }
 
     [Fact]
     public async Task Jobs_and_job_return_camel_case_snapshots()
@@ -126,6 +146,147 @@ public class DashboardApiTests
     }
 
     [Fact]
+    public async Task Startup_jobs_returns_the_record_fields()
+    {
+        var before = DateTimeOffset.UtcNow;
+        await using var host = await DashboardTestHost.StartAsync(new()
+        {
+            Services = s =>
+            {
+                s.AddStartupJob<PassingStartup>();
+                s.AddStartupJob<FailingStartup>();
+            }
+        });
+
+        var records = (await host.GetJsonAsync("/cron/api/startup-jobs")).EnumerateArray().ToArray();
+
+        Assert.Equal(2, records.Length);
+        Assert.Equal(typeof(PassingStartup).FullName, records[0].GetProperty("jobType").GetString());
+        Assert.Equal("Succeeded", records[0].GetProperty("status").GetString());
+        Assert.InRange(records[0].GetProperty("startTime").GetDateTimeOffset(), before, DateTimeOffset.UtcNow);
+        Assert.True(TimeSpan.TryParse(records[0].GetProperty("duration").GetString(), CultureInfo.InvariantCulture, out var duration));
+        Assert.True(duration >= TimeSpan.Zero);
+        Assert.Equal(JsonValueKind.Null, records[0].GetProperty("errorType").ValueKind);
+        Assert.Equal(JsonValueKind.Null, records[0].GetProperty("errorMessage").ValueKind);
+        Assert.Equal(typeof(FailingStartup).FullName, records[1].GetProperty("jobType").GetString());
+        Assert.Equal("Failed", records[1].GetProperty("status").GetString());
+        Assert.Equal(typeof(InvalidOperationException).FullName, records[1].GetProperty("errorType").GetString());
+        Assert.Equal("startup failed", records[1].GetProperty("errorMessage").GetString());
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("a\\b")]
+    [InlineData("a/b")]
+    public async Task Query_routes_address_any_job_name(string name)
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { ExtraJobs = [name] });
+        var query = "?name=" + Uri.EscapeDataString(name);
+
+        Assert.Equal(name, (await host.GetJsonAsync("/cron/api/job" + query)).GetProperty("name").GetString());
+        Assert.Equal(2, (await host.GetJsonAsync("/cron/api/job/occurrences" + query + "&count=2")).GetArrayLength());
+
+        using var trigger = await host.SendAsync(HttpMethod.Post, "/cron/api/job/trigger" + query);
+        Assert.True((await DashboardTestHost.ReadJsonAsync(trigger)).GetProperty("accepted").GetBoolean());
+        await SchedulerHarness.UntilAsync(() => host.Monitor.GetJob(name) is { IsRunning: true }, "the run");
+
+        var run = (await host.GetJsonAsync("/cron/api/job/runs" + query)).EnumerateArray().Single();
+        Assert.Equal(name, run.GetProperty("jobName").GetString());
+
+        using var pause = await host.SendAsync(HttpMethod.Post, "/cron/api/job/pause" + query);
+        Assert.Equal(HttpStatusCode.NoContent, pause.StatusCode);
+        Assert.True(host.Monitor.GetJob(name)!.IsPaused);
+
+        using var resume = await host.SendAsync(HttpMethod.Post, "/cron/api/job/resume" + query);
+        Assert.Equal(HttpStatusCode.NoContent, resume.StatusCode);
+        Assert.False(host.Monitor.GetJob(name)!.IsPaused);
+
+        using var put = await host.SendAsync(HttpMethod.Put, "/cron/api/job/schedule" + query, "{\"cronSchedule\":\"*/5 * * * *\"}");
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal("*/5 * * * *", host.Monitor.GetJob(name)!.CronSchedule);
+
+        // only the addressed job changed.
+        Assert.Equal("0 0 1 1 *", host.Monitor.GetJob(DashboardTestHost.JobName)!.CronSchedule);
+    }
+
+    [Theory]
+    [MemberData(nameof(QueryRoutes))]
+    public async Task Query_route_without_a_name_is_400(string method, string path)
+    {
+        await using var host = await DashboardTestHost.StartAsync();
+
+        foreach (var query in new[] { string.Empty, "?name=" })
+        {
+            using var response = await host.SendAsync(new HttpMethod(method), path + query, Body(method));
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("'name'", (await DashboardTestHost.ReadJsonAsync(response)).GetProperty("detail").GetString());
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(QueryRoutes))]
+    public async Task Query_route_unknown_job_is_404(string method, string path)
+    {
+        await using var host = await DashboardTestHost.StartAsync();
+
+        using var response = await host.SendAsync(new HttpMethod(method), path + "?name=unknown", Body(method));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("POST", "/cron/api/job/trigger", false)]
+    [InlineData("POST", "/cron/api/job/pause", false)]
+    [InlineData("POST", "/cron/api/job/resume", false)]
+    [InlineData("PUT", "/cron/api/job/schedule", false)]
+    [InlineData("POST", "/cron/api/job/trigger", true)]
+    [InlineData("POST", "/cron/api/job/pause", true)]
+    [InlineData("POST", "/cron/api/job/resume", true)]
+    [InlineData("PUT", "/cron/api/job/schedule", true)]
+    public async Task Query_mutations_need_the_csrf_header_and_a_writable_dashboard(string method, string path, bool readOnly)
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { Options = o => o.ReadOnly = readOnly });
+        var url = path + "?name=" + Uri.EscapeDataString(DashboardTestHost.JobName);
+
+        using var response = await host.SendAsync(new HttpMethod(method), url, Body(method), csrfHeader: readOnly);
+
+        Assert.Equal(readOnly ? HttpStatusCode.Forbidden : HttpStatusCode.BadRequest, response.StatusCode);
+        var job = host.Monitor.GetJob(DashboardTestHost.JobName)!;
+        Assert.False(job.IsPaused);
+        Assert.Equal("0 0 1 1 *", job.CronSchedule);
+        Assert.Empty(host.Monitor.GetRuns(job.Name));
+    }
+
+    [Fact]
+    public async Task Query_schedule_edit_is_403_when_edits_are_disabled()
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { Options = o => o.AllowScheduleEdits = false });
+
+        using var response = await host.SendAsync(
+            HttpMethod.Put, "/cron/api/job/schedule?name=report%20job", "{\"cronSchedule\":\"*/5 * * * *\"}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("0 0 1 1 *", host.Monitor.GetJob(DashboardTestHost.JobName)!.CronSchedule);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Config_reports_exception_detail_capture(bool capture)
+    {
+        await using var host = await DashboardTestHost.StartAsync(new()
+        {
+            Services = s => s.Configure<SchedulerMonitorOptions>(o => o.CaptureExceptionDetails = capture)
+        });
+
+        var config = await host.GetJsonAsync("/cron/api/config");
+
+        Assert.Equal(capture, config.GetProperty("captureExceptionDetails").GetBoolean());
+    }
+
+    [Fact]
     public async Task Config_reports_the_options_and_version()
     {
         await using var host = await DashboardTestHost.StartAsync(new()
@@ -226,5 +387,21 @@ public class DashboardApiTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False(result.GetProperty("succeeded").GetBoolean());
         Assert.False(string.IsNullOrEmpty(result.GetProperty("error").GetString()));
+    }
+
+    private sealed class PassingStartup : IStartupJob
+    {
+        public Task ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailingStartup : IStartupJob
+    {
+        public Task ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            throw new InvalidOperationException("startup failed");
+        }
     }
 }

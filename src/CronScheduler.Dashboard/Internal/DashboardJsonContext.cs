@@ -26,7 +26,13 @@ internal sealed partial class DashboardJsonContext : JsonSerializerContext
 
 internal sealed record ScheduleRequest(string? CronSchedule, string? CronTimeZone, int? Count);
 
-internal sealed record ConfigResponse(string Title, bool ReadOnly, bool AllowScheduleEdits, int RefreshIntervalSeconds, string Version);
+internal sealed record ConfigResponse(
+    string Title,
+    bool ReadOnly,
+    bool AllowScheduleEdits,
+    int RefreshIntervalSeconds,
+    string Version,
+    bool CaptureExceptionDetails);
 
 internal sealed record TriggerResponse(bool Accepted);
 

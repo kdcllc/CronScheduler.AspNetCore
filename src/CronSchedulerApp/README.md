@@ -33,19 +33,22 @@ This application demonstrates how to use scheduled jobs in an ASP.NET Core web a
 
 ### Jobs dashboard
 
-The application hosts the CronScheduler dashboard at `/cron`, behind its ASP.NET Core Identity login.
+The application hosts the CronScheduler dashboard at `/cron`, behind its ASP.NET Core Identity login and the `CronAdmin` policy, which requires the `Admin` role.
 
-1. Run the application, then register or sign in.
-2. Open `/cron`, or use the `Jobs dashboard` link in the navigation bar.
-3. Check the scheduler health at `/healthz`.
+1. Run the application in the Development environment.
+2. Sign in as the demo admin: `admin@example.com` with the password `Demo-Admin-123!`.
+3. Open `/cron`, or use the `Jobs dashboard` link in the navigation bar (shown to admins only).
+4. Check the scheduler health at `/healthz`.
 
-Any signed-in user can see the dashboard and can trigger, pause and resume jobs from it (`ReadOnly` keeps its default `false`). Identity allows self-registration, so live schedule edits are turned off (`AllowScheduleEdits = false`).
+The demo admin and its password are for development only: they are not secret, and the account is created only in the Development environment. The `Admin` role is always created; elsewhere, assign it to your own users. A database that was seeded in Development keeps the demo admin, so do not reuse it in another environment.
+
+Other signed-in users are redirected to the Access Denied page, and API or XHR calls (`X-Requested-With: XMLHttpRequest`) get `403`. Admins can trigger, pause and resume jobs (`ReadOnly` keeps its default `false`). Live schedule edits are turned off (`AllowScheduleEdits = false`).
 
 ### Job Details
 
 #### SeedDatabaseStartupJob
 
-This job demonstrates how to use EF context to seed the database before any request is served. It ensures that the database exists and creates 5 users.
+This job demonstrates how to use EF context to seed the database before any request is served. It ensures that the database exists and creates 5 users and the `Admin` role, and in Development the demo admin.
 
 #### UserJob
 

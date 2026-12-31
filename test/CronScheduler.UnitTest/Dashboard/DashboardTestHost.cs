@@ -92,6 +92,12 @@ public sealed record PipelineSettings
     public string PathBase { get; init; } = string.Empty;
 
     public string Pattern { get; init; } = "/cron";
+
+    /// <summary>Gets the names of jobs registered next to <see cref="DashboardTestHost.JobName"/>.</summary>
+    public string[] ExtraJobs { get; init; } = [];
+
+    /// <summary>Gets further registrations; startup jobs run before the server starts.</summary>
+    public Action<IServiceCollection>? Services { get; init; }
 }
 
 public sealed class DashboardTestHost : IAsyncDisposable
@@ -135,16 +141,17 @@ public sealed class DashboardTestHost : IAsyncDisposable
                             o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
                         }
                     });
-                    services.AddScheduler(b => b.AddJob(
-                        _ => job,
-                        o =>
+                    services.AddScheduler(b =>
+                    {
+                        AddGateJob(b, job);
+
+                        foreach (var name in settings.ExtraJobs)
                         {
-                            // far enough ahead that only a manual trigger runs it.
-                            o.CronSchedule = "0 0 1 1 *";
-                            o.CronTimeZone = "UTC";
-                        },
-                        jobName: JobName));
+                            AddGateJob(b, new GateJob(name));
+                        }
+                    });
                     services.AddCronSchedulerDashboard(settings.Options);
+                    settings.Services?.Invoke(services);
                 })
                 .Configure(app =>
                 {
@@ -195,9 +202,27 @@ public sealed class DashboardTestHost : IAsyncDisposable
                 }))
             .Build();
 
+        if (host.Services.GetService<CronScheduler.Extensions.StartupInitializer.StartupJobInitializer>() != null)
+        {
+            await host.RunStartupJobsAsync(TestContext.Current.CancellationToken);
+        }
+
         await host.StartAsync(TestContext.Current.CancellationToken);
 
         return new DashboardTestHost(host, job);
+    }
+
+    private static void AddGateJob(SchedulerBuilder builder, GateJob job)
+    {
+        builder.AddJob(
+            _ => job,
+            o =>
+            {
+                // far enough ahead that only a manual trigger runs it.
+                o.CronSchedule = "0 0 1 1 *";
+                o.CronTimeZone = "UTC";
+            },
+            jobName: job.Name);
     }
 
     public async Task<HttpResponseMessage> SendAsync(

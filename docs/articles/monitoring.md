@@ -104,7 +104,7 @@ builder.Services.AddHealthChecks().AddCronScheduler();
 app.MapHealthChecks("/health");
 ```
 
-`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`.
+`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds.
 
 | `CronSchedulerHealthCheckOptions` | Default | Meaning |
 | --- | --- | --- |

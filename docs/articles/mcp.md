@@ -18,13 +18,36 @@ app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronsched
 
 `MapCronSchedulerMcp` fails closed like the dashboard: without an authorization policy every request gets `403`. Call `AddScheduler` first. The note about `UseRouting()` in [Why it fails closed](dashboard.md#why-it-fails-closed) applies here too.
 
-> **Warning:** an app with its own MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. That endpoint, mapped with your own `MapMcp`, is **not guarded**: chain `RequireAuthorization` on it, or anonymous callers can run and pause jobs.
+A `POST` to the `MapCronSchedulerMcp` endpoint whose content type is not JSON, or names an unsupported charset, gets `415`.
+
+An app with its own MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. `AuthorizeToolCalls` (default `true`) then protects the jobs: each tool call is checked against the authorization policy of the current endpoint, or the fallback policy, and returns a tool error when there is no policy, the endpoint allows anonymous access, the caller does not meet the policy, or there is no HTTP request (as with stdio). Chain `RequireAuthorization` on your `MapMcp`:
+
+```csharp
+builder.Services.AddMcpServer()
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithCronSchedulerTools();
+
+app.MapMcp("/mcp").RequireAuthorization();
+```
+
+Set `AuthorizeToolCalls = false` only when your application authorizes the callers itself, for example with stdio or its own middleware. With it off, anyone who reaches your endpoint can run and pause jobs.
+
+```csharp
+builder.Services.AddMcpServer()
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithCronSchedulerTools(o => o.AuthorizeToolCalls = false);
+```
+
+- `tools/list` is not guarded: a caller who reaches your endpoint sees the tool names and descriptions, but no job data.
+- On your own stateful `MapMcp` with `PerSessionExecutionContext = true`, tool calls are refused even for authorized callers.
+- With the legacy SSE transport, the guard sees the context of the SSE `GET` request, not of the `POST` that carries the call.
 
 | `CronSchedulerMcpOptions` | Default | Meaning |
 |---|---|---|
 | `ReadOnly` | `false` | Register only the read tools |
 | `AllowScheduleEdits` | `false` | Add `update_job_schedule` (no effect when `ReadOnly`) |
 | `MaxRuns` | `20` | Default and maximum number of runs from `get_job_runs`, 1 to 100 |
+| `AuthorizeToolCalls` | `true` | Authorize every tool call (see above) |
 
 | Tool | Arguments | Available |
 |---|---|---|

@@ -41,7 +41,7 @@ Introducing **CronScheduler**, a lightweight and easy-to-use library designed fo
 
 Built with the KISS principle in mind, CronScheduler is a simplified alternative to Quartz Scheduler and its alternatives. With CronScheduler, you can easily schedule tasks using cron syntax and operate within any .NET Core GenericHost `IHost`, making setup and configuration a breeze.
 
-But that's not all! We've also introduced **IStartupJob**, allowing for async initialization of critical processes before the host is ready to start. This means you can ensure your application is properly initialized and running smoothly, even in complex Kubernetes environments.
+But that's not all! We've also introduced **IStartupJob**, allowing for async initialization of critical processes before the host is ready to start. Run the registered startup jobs with `await app.RunStartupJobsAsync()` (or `host.RunStartupJobsAsync()`) before `RunAsync`. This means you can ensure your application is properly initialized and running smoothly, even in complex Kubernetes environments.
 
 **Benefits:**
 
@@ -348,7 +348,9 @@ Run history is kept in memory. Configure it with `services.Configure<SchedulerMo
 | `CaptureExceptionDetails` | `true` | Keep the full exception text in `ErrorDetail` |
 | `MaxErrorDetailLength` | `8192` | Longest `ErrorDetail`, 256 to 65536 |
 
-Exception details can hold sensitive data such as file paths, and the dashboard and the MCP tools return them. Set `CaptureExceptionDetails` to `false` to omit `ErrorDetail`; the error type and message are still recorded.
+Exception details can hold sensitive data such as file paths, and the dashboard and the MCP tools return them. Set `CaptureExceptionDetails` to `false` to omit `ErrorDetail`; the error type and message are still recorded, and a message can itself hold sensitive text.
+
+> **Production:** set `SchedulerMonitorOptions.CaptureExceptionDetails = false` to keep stack traces out of the dashboard and the MCP tools.
 
 **State is per process instance.** Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart. An options reload of a job also replaces a live edit of its schedule.
 
@@ -360,7 +362,7 @@ builder.Services.AddHealthChecks().AddCronScheduler();
 app.MapHealthChecks("/health");
 ```
 
-`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`.
+`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only: its options are named after the check, start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` runs. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values.
 
 | `CronSchedulerHealthCheckOptions` | Default | Meaning |
 |---|---|---|
@@ -437,7 +439,7 @@ Paths are relative to the mapped pattern (`/cron` by default). Every endpoint is
 |---|---|---|
 | `GET` | `/` | The dashboard page |
 | `GET` | `/assets/{file}` | Script and style sheet of the page |
-| `GET` | `/api/config` | `title`, `readOnly`, `allowScheduleEdits`, `refreshIntervalSeconds`, `version` |
+| `GET` | `/api/config` | `title`, `readOnly`, `allowScheduleEdits`, `refreshIntervalSeconds`, `version`, `captureExceptionDetails` |
 | `GET` | `/api/jobs` | All jobs |
 | `GET` | `/api/jobs/{name}` | One job, `404` when unknown |
 | `GET` | `/api/jobs/{name}/runs` | Run history, newest first |
@@ -448,6 +450,14 @@ Paths are relative to the mapped pattern (`/cron` by default). Every endpoint is
 | `POST` | `/api/jobs/{name}/resume` | Resume; `204` |
 | `POST` | `/api/schedule/validate` | Check a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC", "count": 5 }`; an omitted zone means the server's local time zone |
 | `PUT` | `/api/jobs/{name}/schedule` | Change a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC" }` with `Content-Type: application/json`; omit `cronTimeZone` to keep the job's current time zone; `400` when invalid |
+
+Each job route also has a form that takes the name in the query, which reaches names that a path segment cannot hold, such as `.`, `..` or one with a backslash. The dashboard page uses these. A missing or empty `name` gets `400`.
+
+| Method | Path |
+|---|---|
+| `GET` | `/api/job?name=`, `/api/job/runs?name=`, `/api/job/occurrences?name=&count=` |
+| `POST` | `/api/job/trigger?name=`, `/api/job/pause?name=`, `/api/job/resume?name=` |
+| `PUT` | `/api/job/schedule?name=` |
 
 ## MCP server for AI agents
 
@@ -465,13 +475,36 @@ app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronsched
 
 `MapCronSchedulerMcp` fails closed like the dashboard: without an authorization policy every request gets `403`. Call `AddScheduler` first. The note about `UseRouting()` in [Why it fails closed](https://github.com/kdcllc/CronScheduler.AspNetCore#why-it-fails-closed) applies here too.
 
-> **Warning:** an app with its own MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. That endpoint, mapped with your own `MapMcp`, is **not guarded**: chain `RequireAuthorization` on it, or anonymous callers can run and pause jobs.
+A `POST` to the `MapCronSchedulerMcp` endpoint whose content type is not JSON, or names an unsupported charset, gets `415`.
+
+An app with its own MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. `AuthorizeToolCalls` (default `true`) then protects the jobs: each tool call is checked against the authorization policy of the current endpoint, or the fallback policy, and returns a tool error when there is no policy, the endpoint allows anonymous access, the caller does not meet the policy, or there is no HTTP request (as with stdio). Chain `RequireAuthorization` on your `MapMcp`:
+
+```csharp
+builder.Services.AddMcpServer()
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithCronSchedulerTools();
+
+app.MapMcp("/mcp").RequireAuthorization();
+```
+
+Set `AuthorizeToolCalls = false` only when your application authorizes the callers itself, for example with stdio or its own middleware. With it off, anyone who reaches your endpoint can run and pause jobs.
+
+```csharp
+builder.Services.AddMcpServer()
+    .WithHttpTransport(o => o.Stateless = true)
+    .WithCronSchedulerTools(o => o.AuthorizeToolCalls = false);
+```
+
+- `tools/list` is not guarded: a caller who reaches your endpoint sees the tool names and descriptions, but no job data.
+- On your own stateful `MapMcp` with `PerSessionExecutionContext = true`, tool calls are refused even for authorized callers.
+- With the legacy SSE transport, the guard sees the context of the SSE `GET` request, not of the `POST` that carries the call.
 
 | `CronSchedulerMcpOptions` | Default | Meaning |
 |---|---|---|
 | `ReadOnly` | `false` | Register only the read tools |
 | `AllowScheduleEdits` | `false` | Add `update_job_schedule` (no effect when `ReadOnly`) |
 | `MaxRuns` | `20` | Default and maximum number of runs from `get_job_runs`, 1 to 100 |
+| `AuthorizeToolCalls` | `true` | Authorize every tool call (see above) |
 
 | Tool | Arguments | Available |
 |---|---|---|
@@ -567,8 +600,8 @@ the MCP endpoint or health checks, read the skill in the NuGet cache:
 ## Demo Applications
 
 - [CronSchedulerWorker](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerWorker) - this example demonstrates how to use `CronScheduler` with new Microsoft .NET Core Workers Template
-- [CronSchedulerApp](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp) - this example demonstrates how to use `CronScheduler` with AspNetCore applications. It also hosts the dashboard at `/cron` behind its Identity login.
-- [CronSchedulerDashboardSample](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerDashboardSample) - a minimal API app with the dashboard, the MCP endpoint and the health check, with demo jobs and demo-only authentication. Run it with `dotnet run --project src/CronSchedulerDashboardSample` and open <http://localhost:5080/cron/>.
+- [CronSchedulerApp](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp) - this example demonstrates how to use `CronScheduler` with AspNetCore applications. It also hosts the dashboard at `/cron` behind its Identity login and requires the `Admin` role; in Development it seeds a demo admin ([how to sign in](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp#jobs-dashboard)).
+- [CronSchedulerDashboardSample](https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerDashboardSample) - a minimal API app with the dashboard, the MCP endpoint and the health check, with demo jobs and demo-only authentication, which signs in only loopback requests in Development and refuses requests with forwarding headers (`X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded`, `X-Original-For`). Run it with `dotnet run --project src/CronSchedulerDashboardSample` and open <http://localhost:5080/cron/>.
 
 There are two ways that options and jobs can be registered within the Scheduler Jobs.
 
@@ -786,7 +819,7 @@ dotnet test --project test/CronScheduler.UnitTest/CronScheduler.UnitTest.csproj 
 python3 build/coverage-check.py "TestResults/coverage.cobertura.xml"
 ```
 
-Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`, `CronScheduler.Dashboard`, `CronScheduler.Mcp`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% and writes the coverage summary to the job page; pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally.
+Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`, `CronScheduler.Dashboard`, `CronScheduler.Mcp`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% or one of them has no lines in the report, and writes the coverage summary to the job page. Pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally. Pull request CI also runs `python3 build/check-skill.py`, which checks that the identifiers named in the agent skill exist.
 
 ## Contributing
 

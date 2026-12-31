@@ -7,6 +7,7 @@
   let config = null;
   let view = null;
   let timer = null;
+  let expired = false;
 
   // theme: follows prefers-color-scheme until the user toggles it.
   function storedTheme() {
@@ -45,9 +46,21 @@
   }
 
   function toast(message, isError) {
+    // the expired-session toast replaces every later report.
+    if (expired) { return; }
     const item = el('p', { className: isError ? 'error' : 'ok' }, message);
     document.getElementById('toast').append(item);
     setTimeout(() => item.remove(), 6000);
+  }
+
+  // shown once, however many requests of a refresh answer 401; auto-refresh stays off until the reload.
+  function sessionExpired() {
+    if (expired) { return; }
+    expired = true;
+    clearTimeout(timer);
+    const reload = el('a', { href: location.href, onclick: (event) => { event.preventDefault(); location.reload(); } }, 'Reload');
+    document.getElementById('toast').replaceChildren(
+      el('p', { className: 'error' }, 'Your session has expired \u2014 sign in again. ', reload));
   }
 
   async function api(path, method, body) {
@@ -57,6 +70,7 @@
     const response = await fetch(new URL('api/' + path, document.baseURI), {
       method: method || 'GET', headers, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin'
     });
+    if (response.status === 401) { sessionExpired(); }
     const type = response.headers.get('content-type') || '';
     const data = type.includes('json') ? await response.json() : null;
     if (!response.ok || response.redirected) {
@@ -67,7 +81,8 @@
     return data;
   }
 
-  const jobPath = (name) => 'jobs/' + encodeURIComponent(name);
+  // the name goes in the query: a path segment cannot hold "." or "..".
+  const jobPath = (name, action) => 'job' + (action ? '/' + action : '') + '?name=' + encodeURIComponent(name);
   const link = (hash) => location.pathname + location.search + hash;
   const date = (value) => (value ? new Date(value).toLocaleString() : '-');
   const yesNo = (value) => (value ? 'Yes' : 'No');
@@ -82,6 +97,23 @@
     return seconds > 0 ? 'in ' + text : text + ' ago';
   }
 
+  // a TimeSpan arrives as "[d.]hh:mm:ss[.fffffff]".
+  function duration(value) {
+    const parts = /^(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(value || '');
+    if (!parts) { return value || '-'; }
+    const [, days, hours, minutes, seconds] = parts;
+    const total = (Number(days || 0) * 24 + Number(hours)) * 3600 + Number(minutes) * 60 + Number(seconds);
+    if (Math.round(total * 1000) < 1000) { return Math.round(total * 1000) + ' ms'; }
+    if (Math.round(total * 10) < 600) { return Math.round(total * 10) / 10 + ' s'; }
+    const whole = Math.round(total);
+    if (whole < 3600) { return Math.floor(whole / 60) + ' min ' + (whole % 60) + ' s'; }
+    const inMinutes = Math.round(total / 60);
+    return Math.floor(inMinutes / 60) + ' h ' + (inMinutes % 60) + ' min';
+  }
+
+  // "Some.Namespace.Job" is shown as "Job"; the full name is in the tooltip.
+  const shortName = (type) => el('span', { title: type }, type.split('[')[0].split('.').pop());
+
   const stateOf = (job) => (job.isRunning ? 'running' : job.isPaused ? 'paused' : job.consecutiveFailures > 0 ? 'failing' : 'idle');
   const badge = (text, css) => el('span', { className: 'badge ' + css }, text);
 
@@ -92,7 +124,7 @@
       if (button.ariaBusy) { return; }
       button.ariaBusy = 'true';
       try {
-        const result = await api(jobPath(job.name) + '/' + verb, 'POST');
+        const result = await api(jobPath(job.name, verb), 'POST');
         if (verb === 'trigger' && !result.accepted) { toast(job.name + ' was not started; it may already be running.', true); }
         else { toast(job.name + ': ' + verb + ' accepted.'); }
       } catch (error) {
@@ -111,6 +143,8 @@
   }
 
   function table(headings, rows, empty) {
+    // the narrow layout turns each row into a card and shows the heading next to each value.
+    rows.forEach((r) => Array.from(r.children).forEach((cell, i) => { cell.dataset.label = headings[i]; }));
     return el('table', null,
       el('thead', null, el('tr', null, ...headings.map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', null, ...(rows.length ? rows : [el('tr', null, el('td', { colSpan: headings.length, className: 'muted' }, empty))])));
@@ -145,7 +179,7 @@
       ));
       replace(body, table(['Name', 'Schedule', 'State', 'Last run', 'Next run', 'Overlap', config.readOnly ? '' : 'Actions'], rows, 'No jobs match.'));
       replace(startupBody, table(['Job', 'Status', 'Started', 'Duration', 'Error'], startup.map((s) => row(
-        s.jobType, el('span', { className: s.status }, s.status), date(s.startTime), s.duration || '-',
+        shortName(s.jobType), el('span', { className: s.status }, s.status), date(s.startTime), duration(s.duration),
         s.errorMessage ? (s.errorType || '') + ': ' + s.errorMessage : '-'
       )), 'No startup jobs have run.'));
     }
@@ -164,8 +198,9 @@
   }
 
   function scheduleEditor(name) {
-    const cron = el('input', { type: 'text', id: 'cron', spellcheck: false });
-    const zone = el('input', { type: 'text', id: 'zone', spellcheck: false });
+    // disabled until the job has loaded, so nothing is previewed or saved without its time zone.
+    const cron = el('input', { type: 'text', id: 'cron', spellcheck: false, disabled: true });
+    const zone = el('input', { type: 'text', id: 'zone', spellcheck: false, disabled: true });
     const save = el('button', { type: 'submit', disabled: true }, 'Save schedule');
     const preview = el('div', { ariaLive: 'polite' });
     let debounce = null;
@@ -203,12 +238,13 @@
 
     async function submit(event) {
       event.preventDefault();
+      if (!currentZone) { return; }
       const value = input();
       const zoneName = value.cronTimeZone || currentZone;
       if (!confirm('Change the schedule of ' + name + ' to "' + value.cronSchedule + '" in time zone ' + zoneName + '? The change lasts until restart.')) { return; }
       save.disabled = true;
       try {
-        await api(jobPath(name) + '/schedule', 'PUT', value);
+        await api(jobPath(name, 'schedule'), 'PUT', value);
         dirty = false;
         preview.replaceChildren();
         toast('Schedule saved.');
@@ -226,9 +262,13 @@
         preview),
       update(job) {
         currentZone = job.cronTimeZone;
+        zone.placeholder = 'keep current (' + currentZone + ')';
+        cron.disabled = false;
+        zone.disabled = false;
         if (!dirty) {
           cron.value = job.cronSchedule;
-          zone.value = job.cronTimeZone;
+          // empty keeps the current zone.
+          zone.value = '';
         }
       }
     };
@@ -246,17 +286,19 @@
       if (run.errorMessage || run.errorDetail) {
         const box = el('details', { open: openRuns.has(run.runId) },
           el('summary', { key: 'run:' + run.runId, className: 'error' }, (run.errorType ? run.errorType + ': ' : '') + (run.errorMessage || 'Error')),
-          el('pre', null, run.errorDetail || run.errorMessage));
+          el('pre', null, run.errorDetail || run.errorMessage),
+          run.errorDetail && config.captureExceptionDetails
+            && el('p', { className: 'muted' }, 'Details are captured because SchedulerMonitorOptions.CaptureExceptionDetails is on.'));
         box.addEventListener('toggle', () => { if (box.open) { openRuns.add(run.runId); } else { openRuns.delete(run.runId); } });
         detail = box;
       }
-      return row(el('span', { className: run.status }, run.status), run.trigger, date(run.startTime), run.duration || '-', detail);
+      return row(el('span', { className: run.status }, run.status), run.trigger, date(run.startTime), duration(run.duration), detail);
     }
 
     return {
       async load() {
-        const path = jobPath(name);
-        const [job, occurrences, history] = await Promise.all([api(path), api(path + '/occurrences?count=5'), api(path + '/runs')]);
+        const [job, occurrences, history] = await Promise.all(
+          [api(jobPath(name)), api(jobPath(name, 'occurrences') + '&count=5'), api(jobPath(name, 'runs'))]);
         const last = job.lastRun;
         const fields = [
           ['State', badge(stateOf(job), stateOf(job))], ['Job type', job.jobType], ['Cron schedule', job.cronSchedule],
@@ -279,7 +321,7 @@
 
   async function refresh() {
     clearTimeout(timer);
-    if (!view || document.hidden) { return; }
+    if (!view || document.hidden || expired) { return; }
     const current = view;
     try {
       await current.load();
@@ -291,7 +333,7 @@
         toast(error.status === 404 ? 'This job no longer exists.' : error.message, true);
       }
     }
-    if (current === view) {
+    if (current === view && !expired) {
       clearTimeout(timer);
       timer = setTimeout(refresh, config.refreshIntervalSeconds * 1000);
     }
@@ -316,6 +358,8 @@
     }
     document.title = config.title;
     document.getElementById('title').textContent = config.title;
+    const zoneName = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    document.getElementById('theme').before(el('span', { className: 'zone-note muted' }, 'Times in your local time zone (' + zoneName + ')'));
     document.getElementById('footer').textContent = 'CronScheduler.Dashboard ' + config.version.split('+')[0];
     addEventListener('hashchange', route);
     document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); } else { refresh(); } });

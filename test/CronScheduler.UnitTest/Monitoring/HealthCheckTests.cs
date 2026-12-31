@@ -8,6 +8,7 @@ using CronScheduler.UnitTest.TestJobs;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 using Xunit;
 
@@ -72,6 +73,37 @@ public class HealthCheckTests
         await h.Services.GetRequiredService<StartupJobInitializer>().StartJobsAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, (await CheckAsync(h)).Status);
+    }
+
+    [Fact]
+    public async Task Configure_Applies_To_Its_Own_Check_And_Starts_From_The_Unnamed_Options()
+    {
+        var job = new ProbeJob("flaky") { Throw = new InvalidOperationException() };
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            Instance(job, Cron("0 0 1 1 *"))(s);
+            s.Configure<CronSchedulerHealthCheckOptions>(o =>
+            {
+                o.DegradedFailureThreshold = 5;
+                o.UnhealthyFailureThreshold = 5;
+            });
+            var checks = s.AddHealthChecks();
+            checks.AddCronScheduler("unnamed-only");
+            checks.AddCronScheduler("strict", configure: o => o.DegradedFailureThreshold = 1);
+            checks.AddCronScheduler("partial", configure: o => o.IgnorePausedJobs = false);
+        });
+        await h.StartAsync();
+        await FailAsync(h, job, 1);
+
+        var report = await h.Services.GetRequiredService<HealthCheckService>()
+            .CheckHealthAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(HealthStatus.Healthy, report.Entries["unnamed-only"].Status);
+        Assert.Equal(HealthStatus.Degraded, report.Entries["strict"].Status);
+        Assert.Equal(HealthStatus.Healthy, report.Entries["partial"].Status);
+        var shared = h.Services.GetRequiredService<IOptions<CronSchedulerHealthCheckOptions>>().Value;
+        Assert.Equal(5, shared.DegradedFailureThreshold);
+        Assert.True(shared.IgnorePausedJobs);
     }
 
     private static async Task<SchedulerHarness> StartAsync(ProbeJob job, Action<CronSchedulerHealthCheckOptions> configure)

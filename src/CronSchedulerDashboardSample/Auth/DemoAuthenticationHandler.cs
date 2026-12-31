@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
@@ -11,7 +12,8 @@ using Microsoft.Extensions.Options;
 namespace CronSchedulerDashboardSample.Auth;
 
 /// <summary>
-/// Demo only: signs in <c>demo-admin</c> without credentials, and only for a loopback connection in Development.
+/// Demo only: signs in <c>demo-admin</c> without credentials, and only for a loopback connection in Development
+/// that carries no forwarding header.
 /// Replace it with your own authentication scheme.
 /// </summary>
 public sealed class DemoAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
@@ -19,6 +21,9 @@ public sealed class DemoAuthenticationHandler : AuthenticationHandler<Authentica
     public const string SchemeName = "Demo";
 
     public const string AdminRole = "CronAdmin";
+
+    // a proxy makes remote callers look like loopback; X-Original-For is what forwarded-headers middleware leaves behind.
+    private static readonly string[] ForwardingHeaders = ["X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Original-For"];
 
     private readonly IHostEnvironment _environment;
 
@@ -36,7 +41,10 @@ public sealed class DemoAuthenticationHandler : AuthenticationHandler<Authentica
     {
         var address = Context.Connection.RemoteIpAddress;
 
-        if (!_environment.IsDevelopment() || address == null || !IPAddress.IsLoopback(address))
+        if (!_environment.IsDevelopment()
+            || address == null
+            || !IPAddress.IsLoopback(address)
+            || Array.Exists(ForwardingHeaders, Request.Headers.ContainsKey))
         {
             return Task.FromResult(AuthenticateResult.NoResult());
         }

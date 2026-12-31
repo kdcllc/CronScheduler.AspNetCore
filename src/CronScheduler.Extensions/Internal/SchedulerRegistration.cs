@@ -197,19 +197,20 @@ internal class SchedulerRegistration : ISchedulerRegistration
     /// </summary>
     /// <param name="jobName">The name of the job.</param>
     /// <param name="cronSchedule">The new expression text.</param>
-    /// <param name="timeZone">The new time zone.</param>
-    /// <param name="parse">Parses the expression with the job's jitter seed; returns <see langword="null"/> to reject it.
-    /// It is called under the publish gate.</param>
-    /// <param name="change">The schedule before the change.</param>
-    /// <returns><see langword="false"/> when the job is unknown or <paramref name="parse"/> rejected the expression.</returns>
+    /// <param name="timeZone">The new time zone; <see langword="null"/> keeps the zone of the job, read under the publish gate.</param>
+    /// <param name="parse">Parses the expression with the job's jitter seed and the applied zone; returns
+    /// <see langword="null"/> to reject it. It is called under the publish gate.</param>
+    /// <param name="change">The schedule before the change, and whether the expression has no future occurrence.</param>
+    /// <returns><see langword="false"/> when the job is unknown, <paramref name="parse"/> rejected the expression
+    /// or it has no future occurrence.</returns>
     internal bool TryReschedule(
         string jobName,
         string cronSchedule,
-        TimeZoneInfo timeZone,
-        Func<int?, CronExpression?> parse,
-        out (bool Known, string CronSchedule, string TimeZone) change)
+        TimeZoneInfo? timeZone,
+        Func<int?, TimeZoneInfo, CronExpression?> parse,
+        out (bool Known, bool NoFutureOccurrence, string CronSchedule, string TimeZone, string NewTimeZone) change)
     {
-        change = (false, string.Empty, string.Empty);
+        change = (false, false, string.Empty, string.Empty, string.Empty);
 
         lock (_publishGate)
         {
@@ -225,24 +226,31 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 definition = new JobDefinition(new SchedulerOptions(), TimeZoneInfo.Local.Id);
             }
 
-            change = (true, definition.CronSchedule, previous?.TimeZoneInfo.Id ?? definition.CronTimeZone);
+            // only a job that could not be scheduled has no zone object, just the recorded id.
+            var zone = timeZone
+                ?? previous?.TimeZoneInfo
+                ?? (definition.CronTimeZone == TimeZoneInfo.Local.Id ? TimeZoneInfo.Local : FindTimeZone(definition.CronTimeZone));
 
-            var expression = parse(definition.CronJitterSeed);
+            change = (true, false, definition.CronSchedule, previous?.TimeZoneInfo.Id ?? definition.CronTimeZone, zone.Id);
+
+            var expression = parse(definition.CronJitterSeed, zone);
             if (expression == null)
             {
                 return false;
             }
 
             var now = _timeProvider.GetUtcNow();
-            var next = expression.GetNextOccurrence(now, timeZone);
+            var next = expression.GetNextOccurrence(now, zone);
 
             // an expression that never matches, such as February 30, has no next occurrence.
             if (!next.HasValue)
             {
+                change.NoFutureOccurrence = true;
+
                 return false;
             }
 
-            var wrapper = new SchedulerTaskWrapper(expression, previous?.ScheduledJob ?? job, next.Value, timeZone, _timeProvider)
+            var wrapper = new SchedulerTaskWrapper(expression, previous?.ScheduledJob ?? job, next.Value, zone, _timeProvider)
             {
                 OverlapPolicy = previous?.OverlapPolicy ?? definition.OverlapPolicy
             };
@@ -254,7 +262,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 wrapper.IsImmediatePending = true;
             }
 
-            _definitions[jobName] = definition.Override(cronSchedule, timeZone.Id);
+            _definitions[jobName] = definition.Override(cronSchedule, zone.Id);
             _wrappedJobs[jobName] = wrapper;
             _everScheduled[jobName] = true;
             _scheduleFailures.TryRemove(jobName, out _);

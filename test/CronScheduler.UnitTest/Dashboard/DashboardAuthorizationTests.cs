@@ -1,11 +1,18 @@
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading.Tasks;
+
+using CronScheduler.Dashboard;
+using CronScheduler.UnitTest.TestJobs;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using Xunit;
 
@@ -23,7 +30,10 @@ public class DashboardAuthorizationTests
         "/cron/assets/app.js",
         "/cron/assets/nope.js",
         "/cron/api/config",
-        "/cron/api/jobs"
+        "/cron/api/jobs",
+        "/cron/api/job?name=report%20job",
+        "/cron/api/job/runs?name=report%20job",
+        "/cron/api/job/occurrences?name=report%20job"
     };
 
     [Theory]
@@ -50,6 +60,11 @@ public class DashboardAuthorizationTests
         await using var host = await DashboardTestHost.StartAsync(new() { RequireAuthorization = false });
 
         await AssertDeniedAsync(await host.SendAsync(HttpMethod.Post, "/cron/api/jobs/report%20job/trigger"));
+        await AssertDeniedAsync(await host.SendAsync(HttpMethod.Post, "/cron/api/job/trigger?name=report%20job"));
+        await AssertDeniedAsync(await host.SendAsync(HttpMethod.Post, "/cron/api/job/pause?name=report%20job"));
+        await AssertDeniedAsync(await host.SendAsync(HttpMethod.Post, "/cron/api/job/resume?name=report%20job"));
+        await AssertDeniedAsync(await host.SendAsync(
+            HttpMethod.Put, "/cron/api/job/schedule?name=report%20job", "{\"cronSchedule\":\"* * * * *\"}"));
 
         Assert.Empty(host.Monitor.GetRuns(DashboardTestHost.JobName));
     }
@@ -167,5 +182,38 @@ public class DashboardAuthorizationTests
         {
             return new[] { new RolesAuthorizationRequirement(new[] { "admin" }) };
         }
+    }
+}
+
+/// <summary>Runs alone: the test resets the process-wide warning flag of the guard.</summary>
+[CollectionDefinition(nameof(DashboardWarningCollection), DisableParallelization = true)]
+public class DashboardWarningCollection
+{
+}
+
+[Collection(nameof(DashboardWarningCollection))]
+public class DashboardAuthorizationWarningTests
+{
+    [Fact]
+    public async Task The_missing_policy_warning_is_logged_once_across_requests()
+    {
+        var warned = typeof(CronSchedulerDashboardOptions).Assembly
+            .GetType("CronScheduler.Internal.EndpointAuthorizationGuard", throwOnError: true)!
+            .GetField("_warned", BindingFlags.NonPublic | BindingFlags.Static)!;
+        warned.SetValue(null, 0);
+        var logs = new LogSink();
+        await using var host = await DashboardTestHost.StartAsync(new()
+        {
+            RequireAuthorization = false,
+            Services = s => s.AddSingleton<ILoggerProvider>(logs)
+        });
+
+        using var first = await host.GetAsync("/cron/api/jobs");
+        using var second = await host.GetAsync("/cron/api/jobs");
+
+        Assert.Equal(HttpStatusCode.Forbidden, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, second.StatusCode);
+        var warning = Assert.Single(logs.Entries, e => e.Message.StartsWith("CronScheduler dashboard requires authorization.", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, warning.Level);
     }
 }

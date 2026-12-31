@@ -9,7 +9,9 @@
 | Scoped service errors | `UseScopePerRun` is `false`; set it back to `true` |
 | Custom options are empty | Read them with `IOptionsMonitor<T>.Get(jobName)` |
 | Startup jobs never run | Call `RunStartupJobsAsync` before `RunAsync` |
-| `MapCronSchedulerDashboard` or `MapCronSchedulerMcp` throws at startup | `AddScheduler` (and for the dashboard `AddCronSchedulerDashboard`) is missing |
+| `MapCronSchedulerDashboard` or `MapCronSchedulerMcp` throws at startup | `AddScheduler` is missing, or `AddCronSchedulerDashboard` for the dashboard |
+| `MapCronSchedulerMcp` throws while mapping the endpoint (the SDK message names `WithHttpTransport()`) | Call `AddCronSchedulerMcp` (and `AddScheduler`) before building the app |
+| MCP tool returns `Not authorized to call ...` | The endpoint has no policy or the caller does not meet it; see `AuthorizeToolCalls` in [mcp.md](mcp.md) |
 | Dashboard or MCP returns 403 | No authorization policy, `AllowAnonymous`, or the user does not meet the policy |
 | Dashboard or MCP returns 401 or a login redirect | The caller is not authenticated |
 | Endpoints return 500 | Explicit `UseRouting()` without `app.UseAuthorization()` after it. Do not set `SuppressCheckForUnhandledSecurityMetadata` |

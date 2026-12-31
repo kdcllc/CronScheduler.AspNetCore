@@ -42,7 +42,8 @@ internal static class DashboardAssets
             return Task.CompletedTask;
         }
 
-        var baseHref = request.PathBase.Add(request.Path).ToUriComponent().TrimEnd('/') + "/";
+        // exactly one leading slash: "//host/..." would be a scheme-relative URL.
+        var baseHref = "/" + (request.PathBase.Add(request.Path).ToUriComponent().TrimEnd('/') + "/").TrimStart('/');
 
         context.Response.ContentType = "text/html; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";

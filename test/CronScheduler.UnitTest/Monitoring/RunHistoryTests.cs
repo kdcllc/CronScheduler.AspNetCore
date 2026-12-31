@@ -8,6 +8,7 @@ using CronScheduler.Extensions.Scheduler;
 using CronScheduler.UnitTest.TestJobs;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Xunit;
@@ -258,6 +259,36 @@ public class RunHistoryTests
             "the run to complete");
 
         return monitor.GetRuns(name)[0];
+    }
+
+    [Fact]
+    public async Task A_Run_Cancelled_By_Shutdown_Is_Not_Reported_As_A_Failure()
+    {
+        var job = new TokenJob();
+        var unhandled = 0;
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            s.AddScheduler((_, args) =>
+            {
+                Interlocked.Increment(ref unhandled);
+                args.SetObserved();
+            });
+            s.AddSingleton<IScheduledJob>(job);
+            s.Configure(job.Name, Cron(Yearly));
+        });
+        await h.StartAsync();
+        await TriggerAsync(h, job);
+        await UntilAsync(() => job.Runs == 1, "the run");
+
+        await h.StopAsync(TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(h.Logs.Entries, e => e.Message.Contains("run was cancelled"));
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.DoesNotContain(h.Logs.Entries, e => e.Message.Contains("unhandled exception"));
+        Assert.DoesNotContain(h.Logs.Entries, e => e.Level >= LogLevel.Error);
+        Assert.Equal(0, Volatile.Read(ref unhandled));
+        var record = Assert.Single(h.Services.GetRequiredService<ISchedulerMonitor>().GetRuns(job.Name));
+        Assert.Equal(JobRunStatus.Canceled, record.Status);
     }
 
     private sealed class TokenJob : IScheduledJob

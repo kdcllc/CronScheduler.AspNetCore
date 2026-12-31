@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="04e6MtBzhHFLkpbwezi8nYh4nPXOua8NHVCiK72lQKA" />
 <title>CronScheduler: cron jobs for .NET with a live dashboard</title>
 <meta name="description" content="CronScheduler is a lightweight .NET cron job scheduler with a live web dashboard, MCP tools for AI agents, health checks and OpenTelemetry.">
 <link rel="canonical" href="https://kdcllc.github.io/CronScheduler.AspNetCore/">
@@ -98,7 +99,7 @@
       <div class="grid">
         <article class="card"><h3>Lightweight and in-process</h3><p>Cron jobs run inside your .NET Generic Host. There is no separate server and no job database, which makes it a simpler alternative to Quartz and Hangfire when you do not need persistent job storage.</p></article>
         <article class="card"><h3>Safe by default</h3><p>No overlapping runs unless you choose them, a new dependency injection scope for each run, and startup validation of every job.</p></article>
-        <article class="card"><h3>Kubernetes and Docker friendly</h3><p><code>IStartupJob</code> finishes async initialization, such as database migrations, before the app starts serving requests.</p></article>
+        <article class="card"><h3>Kubernetes and Docker friendly</h3><p><code>IStartupJob</code> finishes async initialization, such as database migrations, before the app starts serving requests. Run the jobs with <code>await app.RunStartupJobsAsync()</code> before <code>RunAsync</code>.</p></article>
         <article class="card"><h3>Native AOT</h3><p>The <code>net10.0</code> build of the scheduler is AOT compatible. Testable with <code>TimeProvider</code>.</p></article>
         <article class="card"><h3>OpenTelemetry</h3><p>Traces and metrics under the name <code>CronScheduler</code>, with no OpenTelemetry dependency in the library.</p></article>
         <article class="card"><h3>Full cron syntax</h3><p>Five or six fields, macros, time zones, <code>L</code>, <code>W</code>, <code>#</code> and deterministic jitter with <code>H</code>, powered by Cronos.</p></article>
@@ -263,6 +264,7 @@ public class CleanupJob : IScheduledJob
       <h2>Built for AI agents</h2>
       <h3>MCP server</h3>
       <p><code>CronScheduler.Mcp</code> exposes your jobs over the Model Context Protocol with stateless streamable HTTP. It fails closed like the dashboard.</p>
+      <p>If you add the tools to your own MCP server with <code>WithCronSchedulerTools</code>, <code>AuthorizeToolCalls</code> (on by default) checks each tool call against the policy of your endpoint, or the fallback policy, and refuses it without one. <code>tools/list</code> is not guarded. Set <code>AuthorizeToolCalls = false</code> only when your application authorizes the callers itself.</p>
       <pre><code>builder.Services.AddCronSchedulerMcp(o =&gt; o.ReadOnly = true);
 
 app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronscheduler</code></pre>
@@ -304,7 +306,7 @@ cp -r ~/.nuget/packages/cronscheduler.extensions/&lt;version&gt;/skills/cronsche
       <h2>Monitoring and health checks</h2>
       <p><code>AddScheduler</code> registers <code>ISchedulerMonitor</code> (jobs, runs, next occurrences, startup jobs) and <code>IScheduleEditor</code> (validate and change schedules).</p>
       <pre><code>app.MapGet("/jobs", (ISchedulerMonitor monitor) =&gt; monitor.GetJobs()).RequireAuthorization();</code></pre>
-      <p>The health check reports <code>Degraded</code> or <code>Unhealthy</code> when a job fails repeatedly, and reports failed startup jobs.</p>
+      <p>The health check reports <code>Degraded</code> or <code>Unhealthy</code> when a job fails repeatedly, and reports failed startup jobs. Thresholds passed to <code>AddCronScheduler(configure: ...)</code> apply to that check only.</p>
       <pre><code>builder.Services.AddHealthChecks().AddCronScheduler();
 
 app.MapHealthChecks("/health");</code></pre>
@@ -334,7 +336,7 @@ app.MapHealthChecks("/health");</code></pre>
   <section id="releases">
     <div class="wrap">
       <h2>Releases</h2>
-      <p>Version 5.1.0 adds the monitoring API, the health check, the <code>CronScheduler.Dashboard</code> and <code>CronScheduler.Mcp</code> packages and the agent skill. It has no breaking change for existing code.</p>
+      <p>Version 5.1.1 is a fix release: the MCP tools now authorize every call by default, and the dashboard has fixes for job names, durations, time zones, expired sessions and narrow screens. Version 5.1.0 added the monitoring API, the health check, the <code>CronScheduler.Dashboard</code> and <code>CronScheduler.Mcp</code> packages and the agent skill. Version 5.1.0 has no breaking change for existing code. Before you upgrade to 5.1.1, read the <a href="articles/migration-5.html">upgrade notes</a>.</p>
       <ul class="list">
         <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/CHANGELOG.md">CHANGELOG</a></li>
         <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/releases">GitHub releases</a></li>

@@ -1,8 +1,30 @@
 ---
-description: "What changes when you upgrade CronScheduler to 5.x, including 5.1."
+description: "What changes when you upgrade CronScheduler to 5.x, including 5.1 and 5.1.1."
 ---
 
 # Migrating to 5.x
+
+## 5.1.0 → 5.1.1
+
+### MCP tools authorize every call
+
+The CronScheduler tools of the [MCP endpoint](mcp.md) now check the authorization policy of the current endpoint, or the fallback policy, on every call. `MapCronSchedulerMcp` behaves as before. An app that adds the tools to its own MCP server with `WithCronSchedulerTools` must protect that endpoint:
+
+```csharp
+app.MapMcp("/mcp").RequireAuthorization();
+```
+
+If you authorize the callers yourself, or use a transport without an HTTP request such as stdio, opt out:
+
+```csharp
+builder.Services.AddMcpServer().WithCronSchedulerTools(o => o.AuthorizeToolCalls = false);
+```
+
+A custom stateful `MapMcp` with `PerSessionExecutionContext = true` refuses authorized callers too; turn that option off, or set `AuthorizeToolCalls = false` and authorize the callers yourself.
+
+### Health check `configure` applies to one check
+
+`AddHealthChecks().AddCronScheduler(configure:)` now configures only that check. Its options are named after the check: they start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` is applied. Before, `configure` changed the unnamed options shared by every check. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values.
 
 ## 5.0 → 5.1
 

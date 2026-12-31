@@ -2,9 +2,27 @@
 Change Log
 ===============================================================================
 
-## 5.1.0
+Version 5.1.1
 
-### Added
+- Fixed: `AddJob<TJob, SchedulerOptions>` registers and runs the job; it crashed with a stack overflow.
+- Fixed: `AddHealthChecks().AddCronScheduler(configure:)` applies to that check only, starting from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, instead of changing every check.
+- Fixed: a run cancelled by shutdown is logged at Information and is no longer sent to the unobserved-exception handler.
+- Fixed: `JobSnapshot.JobType` of a job registered by interface or abstract type with a factory is the runtime type after the first run.
+- Fixed: a live schedule edit no longer races with a reload or removal of the job, and an edit with no future occurrence returns a clear error.
+- Fixed: a `POST` to the `MapCronSchedulerMcp` endpoint without a `Content-Type`, or with an unsupported charset, returns `415`; it returned `500`.
+- Fixed: a cancelled `trigger_job` call returns a tool error and is not logged as an error.
+- Fixed: the MCP tool descriptions state the duration format, that error fields can hold stack traces, and which time zone an omitted `cronTimeZone` means.
+- Fixed: the dashboard reaches jobs named `.` or `..`, shows readable durations and short startup job names, labels the time zone of the times shown, shows one session-expired message with a reload link, shows the current zone as the placeholder of the schedule editor, shows job tables as cards on narrow screens, and starts its base address with a single slash.
+- Fixed: the dashboard schedule editor stays disabled until the job has loaded.
+- Fixed: the dashboard sample's demo sign-in refuses requests that carry forwarding headers.
+- Changed: the CronScheduler MCP tools authorize every call by default, on any MCP endpoint, so `WithCronSchedulerTools` on your own `MapMcp` needs an authorization policy. Set `CronSchedulerMcpOptions.AuthorizeToolCalls = false` to opt out.
+- Changed: the `CronSchedulerApp` sample dashboard requires the `Admin` role, with a demo admin in Development.
+- Changed: the dashboard API has query-string job routes (`/api/job?name=`), and `GET /api/config` returns `captureExceptionDetails`; the job page says under a run's error details that they are captured because `CaptureExceptionDetails` is on.
+- Maintenance: CI jobs have timeouts, the coverage gate fails on a package with no lines, pull request CI checks the identifiers named in the agent skill, and a sample build warning is fixed.
+
+Version 5.1.0
+
+Added:
 
 - Monitoring API in `CronScheduler.Extensions.Monitoring`, registered by `AddScheduler`: `ISchedulerMonitor` (job snapshots, next occurrences), `IScheduleEditor` (validate and change schedules in memory, `ScheduleChanged` event), bounded in-memory run history (`SchedulerMonitorOptions`) and startup job results.
 - Health check: `AddHealthChecks().AddCronScheduler()`.
@@ -13,7 +31,7 @@ Change Log
 - Agent skill in `skills/cronscheduler`, packed into the `CronScheduler.Extensions` package, and a Claude Code plugin marketplace.
 - `CronSchedulerDashboardSample`, and the dashboard in `CronSchedulerApp` behind Identity.
 
-### Changed
+Changed:
 
 - `CronScheduler.Extensions` now depends on `Microsoft.Extensions.Diagnostics.HealthChecks`.
 - A failed `AddOrUpdate` with a new job instance on a scheduled job no longer replaces the registered instance; a later options reload keeps the old one.

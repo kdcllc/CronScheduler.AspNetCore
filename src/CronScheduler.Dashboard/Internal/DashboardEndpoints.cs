@@ -55,6 +55,22 @@ internal static class DashboardEndpoints
         group.MapPost("/api/jobs/{name}/resume", Api(context => SetPausedAsync(context, pause: false)));
         group.MapPost("/api/schedule/validate", Api(ValidateScheduleAsync));
         group.MapPut("/api/jobs/{name}/schedule", Api(UpdateScheduleAsync));
+
+        // the name in the query reaches jobs that a path segment cannot address, such as ".." or "a\b".
+        group.MapGet("/api/job", Api(ByQueryName(GetJobAsync)));
+        group.MapGet("/api/job/runs", Api(ByQueryName(GetRunsAsync)));
+        group.MapGet("/api/job/occurrences", Api(ByQueryName(GetOccurrencesAsync)));
+        group.MapPost("/api/job/trigger", Api(ByQueryName(TriggerAsync)));
+        group.MapPost("/api/job/pause", Api(ByQueryName(context => SetPausedAsync(context, pause: true))));
+        group.MapPost("/api/job/resume", Api(ByQueryName(context => SetPausedAsync(context, pause: false))));
+        group.MapPut("/api/job/schedule", Api(ByQueryName(UpdateScheduleAsync)));
+    }
+
+    private static RequestDelegate ByQueryName(RequestDelegate next)
+    {
+        return context => string.IsNullOrEmpty(context.Request.Query["name"].ToString())
+            ? ProblemAsync(context, StatusCodes.Status400BadRequest, "The query parameter 'name' is required.")
+            : next(context);
     }
 
     private static RequestDelegate Ui(RequestDelegate next)
@@ -127,17 +143,17 @@ internal static class DashboardEndpoints
             context.RequestAborted);
     }
 
-    // returns the job of the route, or null after answering 404.
+    // returns the job named by the route or the query, or null after answering 404.
     private static JobSnapshot? FindJob(HttpContext context)
     {
-        var name = context.Request.RouteValues["name"] as string;
+        var routeName = context.Request.RouteValues["name"] as string;
         var monitor = Monitor(context);
-        var job = name == null ? null : monitor.GetJob(name);
+        var job = monitor.GetJob(routeName ?? context.Request.Query["name"].ToString());
 
         // routing decodes the path except for an encoded slash.
-        if (job == null && name?.Contains("%2F", StringComparison.OrdinalIgnoreCase) == true)
+        if (job == null && routeName?.Contains("%2F", StringComparison.OrdinalIgnoreCase) == true)
         {
-            job = monitor.GetJob(name.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase));
+            job = monitor.GetJob(routeName.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase));
         }
 
         if (job == null)
@@ -151,10 +167,17 @@ internal static class DashboardEndpoints
     private static Task GetConfigAsync(HttpContext context)
     {
         var options = Options(context);
+        var monitorOptions = context.RequestServices.GetRequiredService<IOptions<SchedulerMonitorOptions>>().Value;
 
         return WriteAsync(
             context,
-            new ConfigResponse(options.Title, options.ReadOnly, options.AllowScheduleEdits, options.RefreshIntervalSeconds, Version),
+            new ConfigResponse(
+                options.Title,
+                options.ReadOnly,
+                options.AllowScheduleEdits,
+                options.RefreshIntervalSeconds,
+                Version,
+                monitorOptions.CaptureExceptionDetails),
             Json.ConfigResponse);
     }
 

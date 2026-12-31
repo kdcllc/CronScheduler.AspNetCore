@@ -36,12 +36,14 @@ public interface IScheduleEditor
     /// Changes the schedule of a job in memory.
     /// </summary>
     /// <remarks>
+    /// An expression with jitter (<c>H</c>) is rejected for a job that has no
+    /// <see cref="Scheduler.SchedulerOptions.CronJitterSeed"/>, although <see cref="Validate"/> accepts it.
     /// This method never throws for bad input; it returns a result with
     /// <see cref="ScheduleUpdateResult.Succeeded"/> set to <see langword="false"/> instead.
     /// An unknown job (including a <see langword="null"/> name) returns
     /// <c>Unknown job '&lt;name&gt;'.</c> as the <see cref="ScheduleUpdateResult.Error"/>.
     /// Invalid input returns the validation error and leaves the job unchanged.
-    /// With an <c>ISchedulerRegistration</c> other than the built-in one, the <see cref="ScheduleUpdateResult.Error"/>
+    /// With an <see cref="Scheduler.ISchedulerRegistration"/> other than the built-in one, the <see cref="ScheduleUpdateResult.Error"/>
     /// says that the registration does not support live edits; this applies to a non-null unknown name as well.
     /// A <see langword="null"/>, empty or white-space <paramref name="cronTimeZone"/> means keep the job's current
     /// time zone: the expression is parsed and validated in that zone,

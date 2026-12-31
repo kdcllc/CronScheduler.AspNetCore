@@ -37,9 +37,9 @@ dotnet run --project src/CronSchedulerDashboardSample -- --Demo:FailStartupJob=t
 
 ## Demo authentication
 
-`DemoAuthenticationHandler` signs in `demo-admin` with the `CronAdmin` role without any credentials, and only when the environment is Development **and** the connection comes from loopback. Anywhere else the dashboard and the MCP endpoint answer `401`.
+`DemoAuthenticationHandler` signs in `demo-admin` with the `CronAdmin` role without any credentials, and only when the environment is Development, the connection comes from loopback **and** the request has no `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded` or `X-Original-For` header. Anywhere else the dashboard and the MCP endpoint answer `401`.
 
-Do not copy it into a real application: use your own authentication scheme and policy. A reverse proxy on the same machine makes every request look like loopback.
+Do not copy it into a real application: use your own authentication scheme and policy. A reverse proxy on the same machine makes every request look like loopback; the header check refuses proxies that add those headers, not ones that forward none.
 
 The sample also sets `AllowedHosts` to loopback names, so a web page cannot reach the demo admin through DNS rebinding. Change it if you serve the sample under another host name.
 

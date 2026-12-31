@@ -42,7 +42,7 @@ public class McpAuthorizationTests
             Assert.Equal(Message, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         }
 
-        Assert.Empty(host.Monitor.GetRuns(McpTestHost.JobName));
+        Assert.Empty(await host.DrainRunsAsync());
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class McpAuthorizationTests
         using var response = await SendAsync(host, HttpMethod.Post);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Empty(host.Monitor.GetRuns(McpTestHost.JobName));
+        Assert.Empty(await host.DrainRunsAsync());
     }
 
     [Theory]
@@ -72,7 +72,7 @@ public class McpAuthorizationTests
         using var response = await SendAsync(host, HttpMethod.Post, authenticated: false);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        Assert.Empty(host.Monitor.GetRuns(McpTestHost.JobName));
+        Assert.Empty(await host.DrainRunsAsync());
     }
 
     [Theory]
@@ -102,7 +102,7 @@ public class McpAuthorizationTests
         using var response = await SendAsync(host, HttpMethod.Post);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Empty(host.Monitor.GetRuns(McpTestHost.JobName));
+        Assert.Empty(await host.DrainRunsAsync());
     }
 
     [Fact]

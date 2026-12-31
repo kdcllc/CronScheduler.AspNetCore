@@ -3,8 +3,10 @@ using System;
 using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Internal;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 
 namespace Microsoft.AspNetCore.Builder;
 
@@ -21,8 +23,9 @@ public static class CronSchedulerMcpEndpointRouteBuilderExtensions
     /// chain <c>RequireAuthorization</c> on the returned builder, or configure a fallback policy.
     /// </summary>
     /// <remarks>
-    /// This protection applies only to the endpoint mapped here. An application that adds the tools with
-    /// <c>WithCronSchedulerTools</c> and maps its own <c>MapMcp</c> owns the authorization of that endpoint.
+    /// This endpoint guard applies only to the endpoint mapped here. On an endpoint the application maps with
+    /// <c>MapMcp</c>, the CronScheduler tools still authorize every call.
+    /// A <c>POST</c> whose content type is not JSON is answered with <c>415</c>.
     /// </remarks>
     /// <param name="endpoints">The route builder.</param>
     /// <param name="pattern">The path of the MCP endpoint.</param>
@@ -63,10 +66,36 @@ public static class CronSchedulerMcpEndpointRouteBuilderExtensions
 
         builder.RequestDelegate = async context =>
         {
-            if (await EndpointAuthorizationGuard.AuthorizeAsync(context, MissingPolicyMessage))
+            if (!await EndpointAuthorizationGuard.AuthorizeAsync(context, MissingPolicyMessage))
             {
-                await next(context);
+                return;
             }
+
+            // the SDK throws on any other body, which the server answers with 500.
+            if (HttpMethods.IsPost(context.Request.Method) && !HasReadableJson(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+                return;
+            }
+
+            await next(context);
         };
+    }
+
+    private static bool HasReadableJson(HttpRequest request)
+    {
+        if (!request.HasJsonContentType() || !MediaTypeHeaderValue.TryParse(request.ContentType, out var type))
+        {
+            return false;
+        }
+
+        try
+        {
+            return !type.Charset.HasValue || type.Encoding != null;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
     }
 }

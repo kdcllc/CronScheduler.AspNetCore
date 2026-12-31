@@ -42,6 +42,7 @@ def main():
 
     wanted = [x.strip() for x in args.packages.split(",") if x.strip()]
     present = []
+    measured = set()  # packages that hold at least one line
     lines = {}   # (file, number) -> covered bool
     branch = {}  # (file, number) -> (covered, total)
     for f in matched:
@@ -63,6 +64,7 @@ def main():
                     key = (fn, int(ln.get("number")))
                     hit = int(ln.get("hits", "0")) > 0
                     lines[key] = lines.get(key, False) or hit
+                    measured.add(name)
                     if ln.get("branch") == "True":
                         m = COND.search(ln.get("condition-coverage", ""))
                         if m:
@@ -72,8 +74,9 @@ def main():
     missing = [x for x in wanted if x not in present]
     if missing or not wanted:
         return fail("error: package(s) missing from the report: %s" % (", ".join(missing) or "(none requested)"))
-    if not lines:
-        return fail("error: the included packages hold zero lines")
+    empty = [x for x in wanted if x not in measured]
+    if empty:
+        return fail("error: package(s) with zero lines in the report: %s" % ", ".join(empty))
 
     per = {}
     for (fn, _), cov in lines.items():

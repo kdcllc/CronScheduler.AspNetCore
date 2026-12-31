@@ -12,9 +12,12 @@ using CronScheduler.Extensions.Scheduler;
 using CronScheduler.UnitTest.Dashboard;
 
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
@@ -26,46 +29,6 @@ using ModelContextProtocol.Protocol;
 using Xunit;
 
 namespace CronScheduler.UnitTest.Integration;
-
-/// <summary>A fake clock that signals every timer the scheduler loop creates.</summary>
-public sealed class SignalingTime : FakeTimeProvider
-{
-    private readonly object _gate = new();
-    private readonly List<(TimeSpan DueTime, TaskCompletionSource Source)> _waiters = new();
-
-    public SignalingTime()
-        : base(new DateTimeOffset(2026, 1, 1, 0, 0, 30, TimeSpan.Zero))
-    {
-    }
-
-    /// <summary>Completes when a timer with exactly this due time is created after this call.</summary>
-    public Task NextTimerAsync(TimeSpan dueTime)
-    {
-        var source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        lock (_gate)
-        {
-            _waiters.Add((dueTime, source));
-        }
-
-        return source.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-    }
-
-    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-    {
-        var timer = base.CreateTimer(callback, state, dueTime, period);
-
-        lock (_gate)
-        {
-            foreach (var (_, source) in _waiters.Where(w => w.DueTime == dueTime))
-            {
-                source.TrySetResult();
-            }
-        }
-
-        return timer;
-    }
-}
 
 /// <summary>A job that signals its starts, can be held open and can be made to throw.</summary>
 public sealed class SignalJob : IScheduledJob
@@ -116,26 +79,49 @@ public sealed class SignalJob : IScheduledJob
     }
 }
 
+/// <summary>A job resolved from the container, registered with <c>SchedulerOptions</c> as its options type.</summary>
+public sealed class TypedJob : IScheduledJob
+{
+    public TypedJob(SignalJob signal)
+    {
+        Signal = signal;
+    }
+
+    public SignalJob Signal { get; }
+
+    public string Name => Signal.Name;
+
+    public Task ExecuteAsync(CancellationToken cancellationToken)
+    {
+        return Signal.ExecuteAsync(cancellationToken);
+    }
+}
+
 /// <summary>One host with the scheduler, the dashboard, the MCP endpoint and the health check.</summary>
 public sealed class IntegrationHost : IAsyncDisposable
 {
     public const string Failing = "flaky";
     public const string Queued = "queued";
     public const string Scheduled = "report";
+    public const string DotDot = "..";
+    public const string Typed = "typed";
+    public const string TypedSchedule = "0 0 2 2 *";
 
     private readonly IHost _host;
 
-    private IntegrationHost(IHost host, SignalingTime time, SignalJob failing, SignalJob queued, SignalJob scheduled)
+    private IntegrationHost(IHost host, FakeTimeProvider time, SignalJob failing, SignalJob queued, SignalJob scheduled, SignalJob dotDot, SignalJob typed)
     {
         _host = host;
         Time = time;
         FailingJob = failing;
         QueuedJob = queued;
         ScheduledJob = scheduled;
+        DotDotJob = dotDot;
+        TypedJob = typed;
         Http = host.GetTestClient();
     }
 
-    public SignalingTime Time { get; }
+    public FakeTimeProvider Time { get; }
 
     public SignalJob FailingJob { get; }
 
@@ -143,18 +129,29 @@ public sealed class IntegrationHost : IAsyncDisposable
 
     public SignalJob ScheduledJob { get; }
 
+    public SignalJob DotDotJob { get; }
+
+    public SignalJob TypedJob { get; }
+
     public HttpClient Http { get; }
 
     public McpClient Mcp { get; private set; } = null!;
 
     public static async Task<IntegrationHost> StartAsync()
     {
-        var time = new SignalingTime();
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 30, TimeSpan.Zero));
         var failing = new SignalJob(Failing);
         var queued = new SignalJob(Queued);
         var scheduled = new SignalJob(Scheduled);
+        var dotDot = new SignalJob(DotDot);
+        var typed = new SignalJob(Typed);
 
         var host = new HostBuilder()
+            .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [$"SchedulerJobs:{Typed}:CronSchedule"] = TypedSchedule,
+                [$"SchedulerJobs:{Typed}:CronTimeZone"] = "UTC"
+            }))
             .ConfigureWebHost(web => web
                 .UseTestServer()
                 .ConfigureServices(services =>
@@ -163,39 +160,60 @@ public sealed class IntegrationHost : IAsyncDisposable
                     services.AddRouting();
                     services.AddAuthentication(HeaderAuthHandler.Scheme_)
                         .AddScheme<AuthenticationSchemeOptions, HeaderAuthHandler>(HeaderAuthHandler.Scheme_, null);
-                    services.AddAuthorization();
+                    services.AddAuthorization(o =>
+                        o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+                    // registered first, so the scheduler resolves this instance.
+                    services.AddSingleton(new TypedJob(typed));
                     services.AddScheduler(b =>
                     {
                         b.AddJob(_ => failing, o => Yearly(o, OverlapPolicy.Allow), jobName: Failing);
                         b.AddJob(_ => queued, o => Yearly(o, OverlapPolicy.QueueOne), jobName: Queued);
                         b.AddJob(_ => scheduled, o => Yearly(o, OverlapPolicy.Skip), jobName: Scheduled);
+                        b.AddJob(_ => dotDot, o => Yearly(o, OverlapPolicy.Skip), jobName: DotDot);
+                        b.AddJob<TypedJob, SchedulerOptions>(jobName: Typed);
                     });
                     services.AddCronSchedulerDashboard();
                     services.AddCronSchedulerMcp();
+
+                    // the MCP server of the application, with the tools' authorization left at its default.
+                    services.AddMcpServer().WithCronSchedulerTools();
                     services.AddHealthChecks().AddCronScheduler();
                 })
                 .Configure(app =>
                 {
                     app.UseRouting();
                     app.UseAuthentication();
-                    app.UseAuthorization();
+
+                    // without the middleware an anonymous call reaches /agent, where only the tools refuse it.
+                    app.UseWhen(
+                        context => !context.Request.Path.StartsWithSegments("/agent"),
+                        branch => branch.UseAuthorization());
                     app.UseEndpoints(endpoints =>
                     {
                         endpoints.MapCronSchedulerDashboard("/cron").RequireAuthorization();
                         endpoints.MapCronSchedulerMcp("/mcp").RequireAuthorization();
+                        endpoints.MapMcp("/agent");
                     });
                 }))
             .Build();
 
-        // the loop is asleep once it created its first timer.
-        var asleep = time.NextTimerAsync(TimeSpan.FromSeconds(30));
         await host.StartAsync(TestContext.Current.CancellationToken);
-        await asleep;
 
-        var result = new IntegrationHost(host, time, failing, queued, scheduled);
-        result.Mcp = await result.ConnectMcpAsync();
+        var result = new IntegrationHost(host, time, failing, queued, scheduled, dotDot, typed);
+        result.Mcp = await result.ConnectMcpAsync("/mcp");
 
         return result;
+    }
+
+    /// <summary>
+    /// Moves the clock and wakes the scheduler loop, so that it reads the jobs at the new time
+    /// however long it meant to sleep.
+    /// </summary>
+    public void Advance(TimeSpan by)
+    {
+        Time.Advance(by);
+        ((SchedulerRegistration)_host.Services.GetRequiredService<ISchedulerRegistration>()).Wake();
     }
 
     /// <summary>Completes when no run of any job is tracked, so its history is recorded.</summary>
@@ -242,16 +260,44 @@ public sealed class IntegrationHost : IAsyncDisposable
         return text.Length == 0 ? default : Parse(text);
     }
 
-    public async Task<JsonElement> ToolAsync(string tool, params (string Name, object? Value)[] arguments)
+    public Task<JsonElement> ToolAsync(string tool, params (string Name, object? Value)[] arguments)
     {
-        var result = await Mcp.CallToolAsync(
-            tool,
-            arguments.ToDictionary(a => a.Name, a => a.Value),
-            cancellationToken: TestContext.Current.CancellationToken);
+        return ToolAsync(Mcp, tool, arguments);
+    }
+
+    public async Task<JsonElement> ToolAsync(McpClient client, string tool, params (string Name, object? Value)[] arguments)
+    {
+        var result = await CallAsync(client, tool, arguments);
         var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.True(result.IsError != true, text);
 
         return Parse(text);
+    }
+
+    public async Task<CallToolResult> CallAsync(McpClient client, string tool, params (string Name, object? Value)[] arguments)
+    {
+        return await client.CallToolAsync(
+            tool,
+            arguments.ToDictionary(a => a.Name, a => a.Value),
+            cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    public Task<McpClient> ConnectMcpAsync(string path, bool authenticated = true)
+    {
+        var options = new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(Http.BaseAddress!, path),
+            TransportMode = HttpTransportMode.StreamableHttp
+        };
+
+        if (authenticated)
+        {
+            options.AdditionalHeaders = new Dictionary<string, string> { ["X-Test-User"] = "1" };
+        }
+
+        var transport = new HttpClientTransport(options, Http, loggerFactory: null, ownsHttpClient: false);
+
+        return McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -259,6 +305,8 @@ public sealed class IntegrationHost : IAsyncDisposable
         FailingJob.Release();
         QueuedJob.Release();
         ScheduledJob.Release();
+        DotDotJob.Release();
+        TypedJob.Release();
         await Mcp.DisposeAsync();
         Http.Dispose();
         await _host.StopAsync();
@@ -278,21 +326,5 @@ public sealed class IntegrationHost : IAsyncDisposable
         using var document = JsonDocument.Parse(text);
 
         return document.RootElement.Clone();
-    }
-
-    private Task<McpClient> ConnectMcpAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions
-            {
-                Endpoint = new Uri(Http.BaseAddress!, "/mcp"),
-                TransportMode = HttpTransportMode.StreamableHttp,
-                AdditionalHeaders = new Dictionary<string, string> { ["X-Test-User"] = "1" }
-            },
-            Http,
-            loggerFactory: null,
-            ownsHttpClient: false);
-
-        return McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
     }
 }

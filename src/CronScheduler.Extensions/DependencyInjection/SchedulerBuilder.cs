@@ -381,6 +381,12 @@ namespace Microsoft.Extensions.DependencyInjection
             // the scheduler's view of the job: reloaded through the section's change token.
             Services.AddConfigurationChangeTokenSource<SchedulerOptions>(path, name);
 
+            // the named options above are already that view; copying them onto themselves would recurse.
+            if (typeof(TJobOptions) == typeof(SchedulerOptions))
+            {
+                return;
+            }
+
             Services.AddOptions<SchedulerOptions>(name)
                 .Configure<IServiceProvider>((o, sp) =>
                 {

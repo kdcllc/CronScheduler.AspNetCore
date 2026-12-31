@@ -34,7 +34,7 @@
                     <li><a asp-area="" asp-controller="Home" asp-action="About">About</a></li>
                     <li><a asp-area="" asp-controller="Home" asp-action="Contact">Contact</a></li>
                     <li><a asp-area="" asp-controller="Home" asp-action="Queue">Background Queue</a></li>
-                    @if (User.Identity?.IsAuthenticated == true)
+                    @if (User.IsInRole(CronSchedulerApp.Jobs.Startup.SeedDatabaseStartupJob.AdminRole))
                     {
                         <li><a href="~/cron/">Jobs dashboard</a></li>
                     }

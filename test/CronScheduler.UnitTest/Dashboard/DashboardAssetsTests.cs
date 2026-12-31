@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -60,6 +61,36 @@ public class DashboardAssetsTests
         Assert.Equal("text/html", response.Content.Headers.ContentType!.MediaType);
         Assert.Contains($"<base href=\"{expected}\">", html);
         Assert.DoesNotContain("{{BASE}}", html);
+    }
+
+    [Theory]
+    [InlineData("//evil.example", "/evil.example/cron/")]
+    [InlineData("///evil.example", "/evil.example/cron/")]
+    public async Task Base_href_is_never_scheme_relative(string pathBase, string expected)
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { PathBase = pathBase });
+
+        using var response = await host.GetAsync("/cron/");
+        var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains($"<base href=\"{expected}\">", html);
+    }
+
+    [Fact]
+    public async Task Dashboard_mapped_at_the_root_serves_the_index_assets_and_api()
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { Pattern = "/" });
+
+        using var index = await host.GetAsync("/");
+        using var script = await host.GetAsync("/assets/app.js");
+        using var style = await host.GetAsync("/assets/app.css");
+        var job = (await host.GetJsonAsync("/api/jobs")).EnumerateArray().Single();
+
+        Assert.Equal(HttpStatusCode.OK, index.StatusCode);
+        Assert.Contains("<base href=\"/\">", await index.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, style.StatusCode);
+        Assert.Equal(DashboardTestHost.JobName, job.GetProperty("name").GetString());
     }
 
     [Theory]
