@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
+using CronScheduler.Extensions.Internal;
 using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Mcp;
 using CronScheduler.UnitTest.Dashboard;
@@ -152,6 +154,21 @@ public sealed class McpTestHost : IAsyncDisposable
         await host.StartAsync(TestContext.Current.CancellationToken);
 
         return new McpTestHost(host, job, path);
+    }
+
+    /// <summary>
+    /// Lets the job finish, waits for every tracked run and returns the history. A run is tracked before the
+    /// trigger answers, but recorded later, so only the drained history proves that nothing ran.
+    /// </summary>
+    public async Task<IReadOnlyList<JobRunRecord>> DrainRunsAsync()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        Job.Release();
+
+        await Services.GetRequiredService<JobRunner>().WaitForRunsAsync(timeout.Token);
+
+        return Monitor.GetRuns(JobName);
     }
 
     public Task<McpClient> ConnectAsync(bool authenticated = true)

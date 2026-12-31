@@ -47,3 +47,23 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflo
 #toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; }
 #toast p { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 8px 0 0; }
 .actions + dl { margin-top: 12px; }
+.zone-note { margin: 0 12px 0 auto; font-size: 12px; }
+/* room for "keep current (<zone>)". */
+#zone { width: 22em; max-width: 100%; }
+@media (max-width: 600px) {
+  header { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .zone-note { order: 1; flex-basis: 100%; margin: 0; }
+  main { padding: 12px; }
+  section { padding: 12px; }
+  table, tbody, tr, td { display: block; }
+  /* hidden from view only: screen readers still get the headings. */
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tr { border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; margin-bottom: 8px; }
+  td { display: grid; grid-template-columns: 6rem minmax(0, 1fr); column-gap: 8px; border: 0; padding: 3px 10px; overflow-wrap: anywhere; }
+  td::before { content: attr(data-label); grid-column: 1; grid-row: 1; color: var(--muted); }
+  td > * { grid-column: 2; justify-self: start; min-width: 0; margin: 0; }
+  td[colspan] { display: block; }
+  dl { grid-template-columns: minmax(0, 1fr); }
+  dd { margin-bottom: 6px; }
+  #toast { left: 16px; max-width: none; }
+}

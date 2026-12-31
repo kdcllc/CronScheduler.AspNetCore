@@ -22,7 +22,6 @@ internal sealed class SchedulerMonitor : ISchedulerMonitor
     private readonly RunHistoryStore _history;
     private readonly StartupJobHistory _startupJobs;
     private readonly TimeProvider _timeProvider;
-    private readonly JobDescriptor[] _descriptors;
 
     public SchedulerMonitor(
         ISchedulerRegistration registrations,
@@ -30,8 +29,7 @@ internal sealed class SchedulerMonitor : ISchedulerMonitor
         ISchedulerControl control,
         RunHistoryStore history,
         StartupJobHistory startupJobs,
-        TimeProvider timeProvider,
-        IEnumerable<JobDescriptor> descriptors)
+        TimeProvider timeProvider)
     {
         _registrations = registrations;
         _runner = runner;
@@ -39,7 +37,6 @@ internal sealed class SchedulerMonitor : ISchedulerMonitor
         _history = history;
         _startupJobs = startupJobs;
         _timeProvider = timeProvider;
-        _descriptors = descriptors.ToArray();
     }
 
     /// <summary>
@@ -157,12 +154,9 @@ internal sealed class SchedulerMonitor : ISchedulerMonitor
         return _startupJobs.GetRecords();
     }
 
-    private string GetJobType(IScheduledJob job)
+    private static string GetJobType(IScheduledJob job)
     {
-        // the last descriptor of a name is the one that is scheduled.
-        var type = job is DescriptorJob
-            ? _descriptors.LastOrDefault(d => d.Name == job.Name)?.ImplementationType ?? job.GetType()
-            : job.GetType();
+        var type = job is DescriptorJob descriptorJob ? descriptorJob.JobType : job.GetType();
 
         return type.FullName ?? type.Name;
     }

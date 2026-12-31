@@ -32,7 +32,7 @@ Let the job report that it ran, for example with a `TaskCompletionSource`. Wait 
 
 ## Assert on run history
 
-Resolve `ISchedulerMonitor` from the test host to read the runs of a job. `GetRuns` returns the newest run first. A run is listed as `Running` until it ends, so wait for a finished record. Add the two `using` directives at the top of the file and the rest before `host.StopAsync()`.
+Resolve `ISchedulerMonitor` from the test host to read the runs of a job. `GetRuns` returns the newest run first. A run is listed as `Running` until it ends, so wait for a finished record. Trigger the job before you advance the clock: a scheduled run that is still active makes `TriggerAsync` return `false` under the default `Skip` overlap policy. Add the two `using` directives at the top of the file, and put the rest after `host.StartAsync()` and before the `time.Advance` call.
 
 ```csharp
 using CronScheduler.Extensions.Monitoring;

@@ -20,7 +20,10 @@ public static class CronSchedulerHealthChecksBuilderExtensions
     /// <param name="builder">The health checks builder.</param>
     /// <param name="name">The name of the check.</param>
     /// <param name="tags">The tags of the check.</param>
-    /// <param name="configure">Configures the thresholds.</param>
+    /// <param name="configure">
+    /// Configures the thresholds of this check only. The options are named after the check: they start from the unnamed
+    /// <see cref="CronSchedulerHealthCheckOptions"/> configuration, then <paramref name="configure"/> is applied.
+    /// </param>
     /// <returns>The health checks builder.</returns>
     public static IHealthChecksBuilder AddCronScheduler(
         this IHealthChecksBuilder builder,
@@ -33,18 +36,33 @@ public static class CronSchedulerHealthChecksBuilderExtensions
             throw new ArgumentNullException(nameof(builder));
         }
 
-        builder.Services.AddOptions();
+        var options = builder.Services.AddOptions<CronSchedulerHealthCheckOptions>(name);
+
+        // a check with the default name shares the unnamed options; copying them would recurse.
+        if (name != Options.Options.DefaultName)
+        {
+            options.Configure<IServiceProvider>((o, sp) =>
+            {
+                var unnamed = sp.GetRequiredService<IOptionsFactory<CronSchedulerHealthCheckOptions>>()
+                    .Create(Options.Options.DefaultName);
+
+                o.DegradedFailureThreshold = unnamed.DegradedFailureThreshold;
+                o.UnhealthyFailureThreshold = unnamed.UnhealthyFailureThreshold;
+                o.IgnorePausedJobs = unnamed.IgnorePausedJobs;
+                o.FailedStartupJobIsDegraded = unnamed.FailedStartupJobIsDegraded;
+            });
+        }
 
         if (configure != null)
         {
-            builder.Services.Configure(configure);
+            options.Configure(configure);
         }
 
         return builder.Add(new HealthCheckRegistration(
             name,
             sp => new CronSchedulerHealthCheck(
                 sp.GetRequiredService<ISchedulerMonitor>(),
-                sp.GetRequiredService<IOptions<CronSchedulerHealthCheckOptions>>()),
+                Options.Options.Create(sp.GetRequiredService<IOptionsMonitor<CronSchedulerHealthCheckOptions>>().Get(name))),
             failureStatus: null,
             tags));
     }

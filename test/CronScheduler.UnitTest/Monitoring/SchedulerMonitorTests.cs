@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using CronScheduler.Extensions.Monitoring;
@@ -107,6 +108,35 @@ public class SchedulerMonitorTests
         Assert.Null(snapshot.NextRunTime);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Job_Type_Of_An_Interface_Factory_Is_The_Runtime_Type_After_The_First_Run(bool scoped)
+    {
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            s.AddSingleton<Journal>();
+            s.AddSingleton<Dependency>();
+            s.AddScheduler(b =>
+            {
+                b.AddJob<IPlugin>(_ => new Plugin(), Cron("0 0 1 1 *", o => o.UseScopePerRun = scoped), jobName: "Plugin");
+                b.AddJob<ScopedJob>(configure: Cron("0 0 1 1 *"));
+                return;
+            });
+        });
+        await h.StartAsync();
+        var monitor = h.Services.GetRequiredService<ISchedulerMonitor>();
+
+        // startup validation built an instance, but nothing ran yet.
+        Assert.Equal(typeof(IPlugin).FullName, monitor.GetJob("Plugin")!.JobType);
+        Assert.Equal(typeof(ScopedJob).FullName, monitor.GetJob("ScopedJob")!.JobType);
+
+        Assert.True(await h.Control.TriggerAsync("Plugin", TestContext.Current.CancellationToken));
+        await UntilAsync(() => monitor.GetJob("Plugin")!.TotalRuns == 1, "the run");
+
+        Assert.Equal(typeof(Plugin).FullName, monitor.GetJob("Plugin")!.JobType);
+    }
+
     [Fact]
     public async Task Next_Occurrences()
     {
@@ -125,5 +155,19 @@ public class SchedulerMonitorTests
         Assert.Empty(monitor.GetNextOccurrences("nope", 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => monitor.GetNextOccurrences(job.Name, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => monitor.GetNextOccurrences(job.Name, 101));
+    }
+
+    public interface IPlugin : IScheduledJob
+    {
+    }
+
+    private sealed class Plugin : IPlugin
+    {
+        public string Name => nameof(Plugin);
+
+        public Task ExecuteAsync(CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
     }
 }

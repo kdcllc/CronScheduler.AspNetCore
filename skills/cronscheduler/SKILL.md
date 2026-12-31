@@ -221,6 +221,8 @@ It fails closed like the dashboard. Tools:
 - Unless `ReadOnly`: `trigger_job`, `pause_job`, `resume_job`.
 - Only with `AllowScheduleEdits` = `true` (default `false`) and not `ReadOnly`: `update_job_schedule`.
 
+If restore reports NU1903 ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)) for `Microsoft.Bcl.Cryptography`, which `Microsoft.AspNetCore.Authentication.JwtBearer` brings in transitively, add a direct reference to a patched `Microsoft.Bcl.Cryptography` 10.0.x: `dotnet add package Microsoft.Bcl.Cryptography --version "10.0.*"`.
+
 ## Health check
 
 ```csharp
@@ -243,7 +245,7 @@ public class PingJob : IScheduledJob
 }
 ```
 
-Consecutive failures drive the status: `DegradedFailureThreshold` 1, `UnhealthyFailureThreshold` 3. `IgnorePausedJobs` and `FailedStartupJobIsDegraded` are `true` by default. It requires `AddScheduler`.
+Consecutive failures drive the status: `DegradedFailureThreshold` 1, `UnhealthyFailureThreshold` 3. `IgnorePausedJobs` and `FailedStartupJobIsDegraded` are `true` by default. It requires `AddScheduler`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds.
 
 ## Telemetry
 

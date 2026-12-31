@@ -33,27 +33,12 @@ internal static class EndpointAuthorizationGuard
     /// <returns><see langword="true"/> to serve the request; otherwise the response is already written.</returns>
     public static async Task<bool> AuthorizeAsync(HttpContext context, string missingPolicyMessage)
     {
-        var endpoint = context.GetEndpoint();
-        var provider = context.RequestServices.GetService<IAuthorizationPolicyProvider>();
-        var evaluator = context.RequestServices.GetService<IPolicyEvaluator>();
+        var (policy, result) = await EvaluateAsync(context);
 
-        if (endpoint == null
-            || provider == null
-            || evaluator == null
-            || endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null)
+        if (policy == null || result == null)
         {
             return await DenyAsync(context, missingPolicyMessage);
         }
-
-        var policy = await GetPolicyAsync(endpoint, provider);
-
-        if (policy == null)
-        {
-            return await DenyAsync(context, missingPolicyMessage);
-        }
-
-        var authentication = await evaluator.AuthenticateAsync(policy, context);
-        var result = await evaluator.AuthorizeAsync(policy, authentication, context, context);
 
         if (result.Succeeded)
         {
@@ -88,6 +73,45 @@ internal static class EndpointAuthorizationGuard
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Evaluates the same rules as <see cref="AuthorizeAsync"/> without writing the response.
+    /// </summary>
+    /// <param name="context">The request.</param>
+    /// <returns><see langword="true"/> only when a policy applies to the matched endpoint and the request satisfies it.</returns>
+    public static async Task<bool> IsAuthorizedAsync(HttpContext context)
+    {
+        var (_, result) = await EvaluateAsync(context);
+
+        return result?.Succeeded == true;
+    }
+
+    // both values are null when no policy protects the endpoint.
+    private static async Task<(AuthorizationPolicy? Policy, PolicyAuthorizationResult? Result)> EvaluateAsync(HttpContext context)
+    {
+        var endpoint = context.GetEndpoint();
+        var provider = context.RequestServices.GetService<IAuthorizationPolicyProvider>();
+        var evaluator = context.RequestServices.GetService<IPolicyEvaluator>();
+
+        if (endpoint == null
+            || provider == null
+            || evaluator == null
+            || endpoint.Metadata.GetMetadata<IAllowAnonymous>() != null)
+        {
+            return (null, null);
+        }
+
+        var policy = await GetPolicyAsync(endpoint, provider);
+
+        if (policy == null)
+        {
+            return (null, null);
+        }
+
+        var authentication = await evaluator.AuthenticateAsync(policy, context);
+
+        return (policy, await evaluator.AuthorizeAsync(policy, authentication, context, context));
     }
 
     private static async Task<AuthorizationPolicy?> GetPolicyAsync(Endpoint endpoint, IAuthorizationPolicyProvider provider)

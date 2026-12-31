@@ -11,6 +11,7 @@ using CronScheduler.UnitTest.TestJobs;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Xunit;
 
@@ -112,6 +113,82 @@ public class ScheduleEditorTests
     }
 
     [Fact]
+    public async Task Edit_Without_A_Zone_Reuses_The_Zone_Object_Of_The_Job()
+    {
+        // unknown to the system, so a lookup by id cannot return it.
+        var zone = TimeZoneInfo.CreateCustomTimeZone("Test/Custom", TimeSpan.FromHours(3), "Custom", "Custom");
+        var job = new ProbeJob();
+        await using var h = SchedulerHarness.Create(Instance(job));
+        Assert.True(((SchedulerRegistration)h.Registration).TryReschedule(
+            job.Name, EveryMinute, zone, (_, _) => Cronos.CronExpression.Parse(EveryMinute), out _));
+
+        var result = Editor(h).UpdateSchedule(job.Name, "0 12 * * *", null);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(zone.Id, result.CronTimeZone);
+        Assert.Same(zone, h.Registration.Jobs[job.Name].TimeZoneInfo);
+    }
+
+    [Fact]
+    public async Task Edit_Without_A_Zone_Keeps_A_Zone_Set_While_The_Edit_Was_Under_Way()
+    {
+        var zone = OtherZone();
+        var job = new ProbeJob();
+        await using var h = SchedulerHarness.Create(Instance(job));
+        var editor = (ScheduleEditor)Editor(h);
+        var events = new List<ScheduleChangedEventArgs>();
+        editor.ScheduleChanged += (_, e) => events.Add(e);
+
+        // a reload that lands after the input was read and before the edit is applied.
+        editor.Rescheduling = () => Assert.True(h.Registration.AddOrUpdate(
+            job.Name, job, new SchedulerOptions { CronSchedule = EveryMinute, CronTimeZone = zone.Id }));
+
+        var result = editor.UpdateSchedule(job.Name, "0 12 * * *", null);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(zone.Id, result.CronTimeZone);
+        Assert.Equal(zone.Id, Monitor(h).GetJob(job.Name)!.CronTimeZone);
+        var args = Assert.Single(events);
+        Assert.Equal(zone.Id, args.OldCronTimeZone);
+        Assert.Equal(zone.Id, args.NewCronTimeZone);
+    }
+
+    [Fact]
+    public async Task Update_With_No_Future_Occurrence_At_Apply_Time_Says_So()
+    {
+        var job = new ProbeJob();
+        await using var h = SchedulerHarness.Create(Instance(job));
+        var wrapper = h.Registration.Jobs[job.Name];
+
+        // the preview clock has occurrences left; the clock of the apply step has none.
+        var editor = new ScheduleEditor(h.Registration, new RecordingTime(), NullLogger<ScheduleEditor>.Instance);
+        h.Time.SetUtcNow(new DateTimeOffset(9999, 12, 31, 23, 59, 0, TimeSpan.Zero));
+
+        var result = editor.UpdateSchedule(job.Name, "0 5 * * *", "UTC");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("CronSchedule '0 5 * * *' has no future occurrence.", result.Error);
+        Assert.Same(wrapper, h.Registration.Jobs[job.Name]);
+    }
+
+    [Fact]
+    public async Task TryReschedule_Rejects_An_Expression_That_Never_Occurs()
+    {
+        var job = new ProbeJob();
+        await using var h = SchedulerHarness.Create(Instance(job));
+        var wrapper = h.Registration.Jobs[job.Name];
+
+        var applied = ((SchedulerRegistration)h.Registration).TryReschedule(
+            job.Name, "0 0 30 2 *", TimeZoneInfo.Utc, (_, _) => Cronos.CronExpression.Parse("0 0 30 2 *"), out var change);
+
+        Assert.False(applied);
+        Assert.True(change.Known);
+        Assert.True(change.NoFutureOccurrence);
+        Assert.Same(wrapper, h.Registration.Jobs[job.Name]);
+        Assert.False(Monitor(h).GetJob(job.Name)!.ScheduleOverridden);
+    }
+
+    [Fact]
     public async Task Edit_Without_A_Zone_Keeps_The_Zone_Of_An_Unscheduled_Job()
     {
         var zone = OtherZone();
@@ -166,12 +243,21 @@ public class ScheduleEditorTests
 
         // the clock has not moved: only a wake makes the loop sleep again, until the new time.
         await UntilAsync(() => h.Time.DueTimes.Skip(sleeps).Contains(TimeSpan.FromSeconds(15)), "the woken loop");
+        sleeps = h.Time.DueTimes.Count;
         h.Time.Advance(TimeSpan.FromSeconds(15));
-        await UntilAsync(() => job.Runs == 1, "the run at the new time");
+        await UntilAsync(() => Monitor(h).GetJob(job.Name)!.TotalRuns == 1, "the run at the new time");
+        await UntilAsync(() => h.Time.DueTimes.Count > sleeps, "the sleep after the run");
 
-        // the old time, 00:01:00.
+        // the old time, 00:01:00. A wake makes the loop do a pass now; a new sleep means the pass is done,
+        // and a run started by the pass is counted as active before that.
         h.Time.Advance(TimeSpan.FromSeconds(15));
-        await SettleAsync();
+        sleeps = h.Time.DueTimes.Count;
+        ((SchedulerRegistration)h.Registration).Wake();
+        await UntilAsync(() => h.Time.DueTimes.Count > sleeps, "the pass at the old time");
+
+        var snapshot = Monitor(h).GetJob(job.Name)!;
+        Assert.Equal(0, snapshot.ActiveRunCount);
+        Assert.Equal(1, snapshot.TotalRuns);
         Assert.Equal(1, job.Runs);
     }
 
@@ -297,7 +383,7 @@ public class ScheduleEditorTests
             job.Name,
             EveryMinute,
             TimeZoneInfo.Utc,
-            _ =>
+            (_, _) =>
             {
                 remove.Start();
 
@@ -343,8 +429,12 @@ public class ScheduleEditorTests
 
         foreach (var candidate in new[] { job, new ProbeJob("ScopedJob") })
         {
-            var error = Record.Exception(() => Assert.False(registration.AddOrUpdate("ScopedJob", candidate, options)));
+            var added = true;
+            var error = Record.Exception(() => added = registration.AddOrUpdate("ScopedJob", candidate, options));
+
+            // an empty schedule is refused; an unparsable one throws.
             Assert.Equal(cron.Length == 0, error == null);
+            Assert.Equal(cron.Length != 0, added);
         }
 
         Assert.Same(job, registration.RegisteredJobs["ScopedJob"]);

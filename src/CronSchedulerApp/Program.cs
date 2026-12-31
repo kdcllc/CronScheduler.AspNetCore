@@ -45,6 +45,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 });
 
 builder.Services.AddDefaultIdentity<IdentityUser>()
+    .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>();
 
 builder.Services.AddControllersWithViews();
@@ -81,7 +82,9 @@ builder.Services.AddOpenTelemetry()
         .AddMeter(CronSchedulerDiagnostics.MeterName)
         .AddConsoleExporter());
 
-// the dashboard is shown to any signed-in user (Identity allows self-registration), so live schedule edits stay off.
+// Identity allows self-registration, so the dashboard requires the Admin role; live schedule edits stay off.
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("CronAdmin", policy => policy.RequireRole(SeedDatabaseStartupJob.AdminRole));
 builder.Services.AddCronSchedulerDashboard(o =>
 {
     o.Title = "CronSchedulerApp jobs";
@@ -123,7 +126,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapDefaultControllerRoute();
 app.MapRazorPages();
-app.MapCronSchedulerDashboard("/cron").RequireAuthorization();
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization("CronAdmin");
 app.MapHealthChecks("/healthz");
 
 // job control endpoints are unauthenticated, so they exist in development only.

@@ -303,6 +303,14 @@ internal sealed class JobRunner
             CronSchedulerInstrumentation.SetError(activity, ex);
             RecordEnd(jobName, trigger, startTimestamp, countActive, ex);
 
+            // a run that the shutdown cancelled is not an unhandled exception.
+            if (ex is OperationCanceledException && request.StoppingToken.IsCancellationRequested)
+            {
+                _logger.JobRunCanceled(jobName, runId);
+
+                return;
+            }
+
             _logger.JobRunFailed(jobName, runId, ex);
 
             var args = new UnobservedTaskExceptionEventArgs(

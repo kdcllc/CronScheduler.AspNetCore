@@ -164,6 +164,13 @@ internal static partial class LoggerExtensions
     public static partial void ScheduleChangedHandlerFailed(this ILogger logger, string jobName, Exception exception);
 
     [LoggerMessage(
+        EventId = 124,
+        EventName = "JobRunCanceled",
+        Level = LogLevel.Information,
+        Message = "[Job][{jobName}] run was cancelled because the scheduler is stopping. Run id: {runId}")]
+    public static partial void JobRunCanceled(this ILogger logger, string jobName, string runId);
+
+    [LoggerMessage(
         EventId = 103,
         EventName = "JobTimeZoneFailedParsing",
         Level = LogLevel.Error,

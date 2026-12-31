@@ -15,6 +15,7 @@ namespace CronScheduler.Extensions.Internal;
 internal sealed class ScheduleEditor : IScheduleEditor
 {
     private const int PreviewCount = 5;
+    private const string EmptySchedule = "CronSchedule is empty.";
 
     private readonly ISchedulerRegistration _registrations;
     private readonly TimeProvider _timeProvider;
@@ -30,6 +31,11 @@ internal sealed class ScheduleEditor : IScheduleEditor
     public event EventHandler<ScheduleChangedEventArgs>? ScheduleChanged;
 
     /// <summary>
+    /// Test seam: runs after the input was read and before the edit enters the publish gate.
+    /// </summary>
+    internal Action? Rescheduling { get; set; }
+
+    /// <summary>
     /// Validates a schedule. An expression with jitter (<c>H</c>) is parsed with seed <c>0</c>: the real times
     /// of its occurrences depend on the <see cref="SchedulerOptions.CronJitterSeed"/> of the job, and such an
     /// expression can only be applied to a job that has a seed.
@@ -38,7 +44,7 @@ internal sealed class ScheduleEditor : IScheduleEditor
     {
         SchedulerMonitor.ThrowIfCountOutOfRange(previewCount, nameof(previewCount));
 
-        if (!TryReadInput(cronSchedule, cronTimeZone, null, out var timeZone, out var failure))
+        if (!TryReadInput(cronSchedule, cronTimeZone, out var timeZone, out var failure))
         {
             return failure!;
         }
@@ -82,35 +88,34 @@ internal sealed class ScheduleEditor : IScheduleEditor
             return Fail("The registered ISchedulerRegistration does not support schedule changes.");
         }
 
-        TimeZoneInfo? currentZone = null;
-
-        // an edit that names no zone keeps the zone of the job.
-        if (string.IsNullOrWhiteSpace(cronTimeZone))
+        if (string.IsNullOrWhiteSpace(cronSchedule))
         {
-            var (wrapper, definition) = registration.Read(jobName);
-            currentZone = wrapper?.TimeZoneInfo;
-
-            // only a job that could not be scheduled has no zone object, just the recorded id.
-            cronTimeZone = definition?.CronTimeZone;
+            return Fail(EmptySchedule);
         }
 
-        if (!TryReadInput(cronSchedule, cronTimeZone, currentZone, out var timeZone, out var failure))
+        TimeZoneInfo? timeZone = null;
+
+        // an edit that names no zone keeps the zone of the job, which TryReschedule reads with the edit.
+        if (!string.IsNullOrWhiteSpace(cronTimeZone)
+            && !TryReadInput(cronSchedule, cronTimeZone, out timeZone, out var failure))
         {
             return failure!;
         }
 
         ScheduleUpdateResult? result = null;
 
+        Rescheduling?.Invoke();
+
         var applied = registration.TryReschedule(
             jobName,
             cronSchedule,
-            timeZone!,
-            seed =>
+            timeZone,
+            (seed, zone) =>
             {
                 try
                 {
                     var schedule = SchedulerRegistration.ParseSchedule(cronSchedule, seed);
-                    result = Preview(cronSchedule, schedule, timeZone!, PreviewCount);
+                    result = Preview(cronSchedule, schedule, zone, PreviewCount);
 
                     return result.Succeeded ? schedule : null;
                 }
@@ -121,21 +126,26 @@ internal sealed class ScheduleEditor : IScheduleEditor
                     return null;
                 }
             },
-            out var previous);
+            out var change);
 
         if (!applied)
         {
+            if (change.NoFutureOccurrence)
+            {
+                return NoFutureOccurrence(cronSchedule);
+            }
+
             // the job may have been removed since the first check.
-            return previous.Known && result?.Succeeded == false ? result : Unknown(jobName);
+            return change.Known && result?.Succeeded == false ? result : Unknown(jobName);
         }
 
         RaiseScheduleChanged(new ScheduleChangedEventArgs
         {
             JobName = jobName,
-            OldCronSchedule = previous.CronSchedule,
+            OldCronSchedule = change.CronSchedule,
             NewCronSchedule = cronSchedule,
-            OldCronTimeZone = previous.TimeZone,
-            NewCronTimeZone = timeZone!.Id
+            OldCronTimeZone = change.TimeZone,
+            NewCronTimeZone = change.NewTimeZone
         });
 
         return result!;
@@ -144,6 +154,11 @@ internal sealed class ScheduleEditor : IScheduleEditor
     private static ScheduleUpdateResult Fail(string error)
     {
         return new ScheduleUpdateResult { Error = error };
+    }
+
+    private static ScheduleUpdateResult NoFutureOccurrence(string cronSchedule)
+    {
+        return Fail($"CronSchedule '{cronSchedule}' has no future occurrence.");
     }
 
     private static ScheduleUpdateResult Unknown(string? jobName)
@@ -156,11 +171,9 @@ internal sealed class ScheduleEditor : IScheduleEditor
         return Fail($"CronSchedule '{cronSchedule}' is invalid: {ex.Message}");
     }
 
-    // a non-null keptZone is used as is; otherwise cronTimeZone is looked up.
     private static bool TryReadInput(
         string cronSchedule,
         string? cronTimeZone,
-        TimeZoneInfo? keptZone,
         out TimeZoneInfo? timeZone,
         out ScheduleUpdateResult? failure)
     {
@@ -169,14 +182,14 @@ internal sealed class ScheduleEditor : IScheduleEditor
 
         if (string.IsNullOrWhiteSpace(cronSchedule))
         {
-            failure = Fail("CronSchedule is empty.");
+            failure = Fail(EmptySchedule);
 
             return false;
         }
 
         try
         {
-            timeZone = keptZone ?? SchedulerRegistration.FindTimeZone(cronTimeZone);
+            timeZone = SchedulerRegistration.FindTimeZone(cronTimeZone);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -193,7 +206,7 @@ internal sealed class ScheduleEditor : IScheduleEditor
         var occurrences = SchedulerMonitor.GetOccurrences(schedule, timeZone, _timeProvider.GetUtcNow(), count);
 
         return occurrences.Count == 0
-            ? Fail($"CronSchedule '{cronSchedule}' has no future occurrence.")
+            ? NoFutureOccurrence(cronSchedule)
             : new ScheduleUpdateResult { Succeeded = true, CronTimeZone = timeZone.Id, NextOccurrences = occurrences };
     }
 

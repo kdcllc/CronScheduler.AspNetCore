@@ -1,0 +1,19 @@
+# Identifiers the agent skill names that are not in src/ or test/.
+# One "Identifier OwningPackage" per line; read by build/check-skill.py.
+AddAuthenticationSchemes Microsoft.AspNetCore.Authorization
+AddCookie Microsoft.AspNetCore.Authentication.Cookies
+AddJwtBearer Microsoft.AspNetCore.Authentication.JwtBearer
+AuthenticationScheme Microsoft.AspNetCore.Authentication.Abstractions
+CookieAuthenticationDefaults Microsoft.AspNetCore.Authentication.Cookies
+Cookies Microsoft.AspNetCore.Authentication.Cookies
+JwtBearer Microsoft.AspNetCore.Authentication.JwtBearer
+JwtBearerDefaults Microsoft.AspNetCore.Authentication.JwtBearer
+PerSessionExecutionContext ModelContextProtocol.AspNetCore
+SuppressCheckForUnhandledSecurityMetadata Microsoft.AspNetCore.Routing
+
+# Names declared by the skill's own examples (no owning package).
+PingJob skill-example
+Recipient skill-example
+ReportJobOptions skill-example
+SyncJob skill-example
+WarmupJob skill-example

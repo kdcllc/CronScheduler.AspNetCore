@@ -22,4 +22,12 @@ public sealed class CronSchedulerMcpOptions
     /// and the largest number it returns. From 1 to 100; the default is 20.
     /// </summary>
     public int MaxRuns { get; set; } = 20;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether every tool call is authorized against the policy of the current
+    /// endpoint, or the fallback policy. A call without an HTTP request, as with the stdio transport, is refused.
+    /// Set it to <see langword="false"/> only when the application authorizes the callers itself.
+    /// The default is <see langword="true"/>.
+    /// </summary>
+    public bool AuthorizeToolCalls { get; set; } = true;
 }

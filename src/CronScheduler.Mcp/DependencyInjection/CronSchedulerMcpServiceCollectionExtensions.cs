@@ -4,6 +4,7 @@ using System.Reflection;
 using CronScheduler.Mcp;
 using CronScheduler.Mcp.Internal;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -55,8 +56,9 @@ public static class CronSchedulerMcpServiceCollectionExtensions
     /// Adds the CronScheduler tools to an MCP server of the application.
     /// </summary>
     /// <remarks>
-    /// An application that maps its own MCP endpoint with <c>MapMcp</c> owns the authorization of that endpoint:
-    /// the tools can run and pause jobs, so protect it, for example with <c>RequireAuthorization</c>.
+    /// Every tool call is authorized against the policy of the endpoint, or the fallback policy, and refused when
+    /// there is none, so protect your <c>MapMcp</c> endpoint, for example with <c>RequireAuthorization</c>.
+    /// See <see cref="CronSchedulerMcpOptions.AuthorizeToolCalls"/> to authorize the callers yourself.
     /// </remarks>
     /// <param name="builder">The MCP server builder.</param>
     /// <param name="configure">Configures the tools.</param>
@@ -69,6 +71,8 @@ public static class CronSchedulerMcpServiceCollectionExtensions
         {
             throw new ArgumentNullException(nameof(builder));
         }
+
+        builder.Services.TryAddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
         var options = builder.Services.AddOptions<CronSchedulerMcpOptions>();
 

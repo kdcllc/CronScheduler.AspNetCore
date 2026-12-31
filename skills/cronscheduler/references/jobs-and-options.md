@@ -46,4 +46,6 @@ The host does not start when a job has an empty or unparsable schedule, `H` with
 - `JobRunRecord`: `RunId`, `JobName`, `Trigger`, `ScheduledTime`, `StartTime`, `EndTime`, `Duration`, `Status` (`Running`, `Succeeded`, `Failed`, `Canceled`), `ErrorType`, `ErrorMessage`, `ErrorDetail`.
 - `StartupJobRecord`: `JobType`, `StartTime`, `Duration`, `Status`, `ErrorType`, `ErrorMessage`.
 
+For a job registered by interface or abstract type with a factory, `JobSnapshot.JobType` is the registered type until the first run, then the runtime type of the resolved instance.
+
 Configure history with `builder.Services.Configure<SchedulerMonitorOptions>(o => o.HistorySize = 100)`. `HistorySize` is 1 to 1000; `MaxErrorDetailLength` is 256 to 65536. Error details can contain sensitive data: set `CaptureExceptionDetails` to `false` to omit `ErrorDetail`.

@@ -70,7 +70,7 @@ Paths are relative to the mapped pattern (`/cron` by default). Every endpoint is
 |---|---|---|
 | `GET` | `/` | The dashboard page |
 | `GET` | `/assets/{file}` | Script and style sheet of the page |
-| `GET` | `/api/config` | `title`, `readOnly`, `allowScheduleEdits`, `refreshIntervalSeconds`, `version` |
+| `GET` | `/api/config` | `title`, `readOnly`, `allowScheduleEdits`, `refreshIntervalSeconds`, `version`, `captureExceptionDetails` |
 | `GET` | `/api/jobs` | All jobs |
 | `GET` | `/api/jobs/{name}` | One job, `404` when unknown |
 | `GET` | `/api/jobs/{name}/runs` | Run history, newest first |
@@ -81,6 +81,14 @@ Paths are relative to the mapped pattern (`/cron` by default). Every endpoint is
 | `POST` | `/api/jobs/{name}/resume` | Resume; `204` |
 | `POST` | `/api/schedule/validate` | Check a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC", "count": 5 }`; an omitted zone means the server's local time zone |
 | `PUT` | `/api/jobs/{name}/schedule` | Change a schedule: `{ "cronSchedule": "0 * * * *", "cronTimeZone": "UTC" }` with `Content-Type: application/json`; omit `cronTimeZone` to keep the job's current time zone; `400` when invalid |
+
+Each job route also has a form that takes the name in the query, which reaches names that a path segment cannot hold, such as `.`, `..` or one with a backslash. The dashboard page uses these. A missing or empty `name` gets `400`.
+
+| Method | Path |
+|---|---|
+| `GET` | `/api/job?name=`, `/api/job/runs?name=`, `/api/job/occurrences?name=&count=` |
+| `POST` | `/api/job/trigger?name=`, `/api/job/pause?name=`, `/api/job/resume?name=` |
+| `PUT` | `/api/job/schedule?name=` |
 
 An unknown job returns `404`. A `PUT` without `Content-Type: application/json` returns `415`.
 

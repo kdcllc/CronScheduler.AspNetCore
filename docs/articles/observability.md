@@ -57,7 +57,7 @@ It reports jobs that fail repeatedly and startup jobs that failed. A successful 
 | `IgnorePausedJobs` | `true` | paused jobs are not counted |
 | `FailedStartupJobIsDegraded` | `true` | a failed startup job reports Degraded |
 
-`AddCronScheduler` takes optional `name` (default `cronscheduler`), `tags` and `configure` arguments.
+`AddCronScheduler` takes optional `name` (default `cronscheduler`), `tags` and `configure` arguments. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds.
 
 ```csharp
 builder.Services.AddHealthChecks()

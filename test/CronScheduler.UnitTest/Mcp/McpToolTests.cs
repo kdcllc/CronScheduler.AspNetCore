@@ -315,13 +315,8 @@ public class McpToolTests
 
     private static async Task WaitForRunsAsync(McpTestHost host, long count)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var runs = await host.DrainRunsAsync();
 
-        while (host.Monitor.GetRuns(JobName).Count(r => r.Status == JobRunStatus.Succeeded) < count
-            || host.Monitor.GetJob(JobName)!.IsRunning)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "The run did not finish.");
-            await Task.Delay(10, TestContext.Current.CancellationToken);
-        }
+        Assert.Equal(count, runs.Count(r => r.Status == JobRunStatus.Succeeded));
     }
 }

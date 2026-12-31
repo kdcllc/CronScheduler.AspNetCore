@@ -7,7 +7,14 @@ builder.Services.AddCronSchedulerMcp(o => o.AllowScheduleEdits = true);
 app.MapCronSchedulerMcp("/mcp/cronscheduler").RequireAuthorization();
 ```
 
-The transport is stateless streamable HTTP, and the endpoint maps POST only. Without an authorization policy every request gets 403. Call `AddScheduler` first. An app that already has an MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. That route is not guarded: the endpoint you map with `MapMcp` is open to anonymous callers, who can run and pause jobs, unless you chain `RequireAuthorization` on it.
+The transport is stateless streamable HTTP, and the endpoint maps POST only. Without an authorization policy every request gets 403. Call `AddScheduler` first. A `POST` that is not JSON, or names an unsupported charset, gets 415.
+
+An app that already has an MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. `AuthorizeToolCalls` (default `true`) checks each tool call against the policy of the current endpoint, or the fallback policy, and returns a tool error when there is none or the caller does not meet it, or there is no HTTP request (stdio). Chain `RequireAuthorization` on your `MapMcp`. Set it to `false` only when the app authorizes callers itself; then anyone who reaches the endpoint can run and pause jobs.
+
+- `tools/list` is not guarded (tool names and descriptions only, no job data).
+- A stateful custom `MapMcp` with `PerSessionExecutionContext = true` refuses authorized callers too.
+- With the legacy SSE transport, the guard sees the context of the SSE `GET` request.
+- `errorMessage` and `errorDetail` can contain exception text and stack traces. In production set `SchedulerMonitorOptions.CaptureExceptionDetails = false`.
 
 ## `CronSchedulerMcpOptions`
 
@@ -16,6 +23,7 @@ The transport is stateless streamable HTTP, and the endpoint maps POST only. Wit
 | `ReadOnly` | `false` | Only the read tools |
 | `AllowScheduleEdits` | `false` | Adds `update_job_schedule` (not when `ReadOnly`) |
 | `MaxRuns` | `20` | 1 to 100; default and maximum of the `get_job_runs` limit |
+| `AuthorizeToolCalls` | `true` | Authorize every tool call |
 
 ## Tools
 
@@ -35,7 +43,7 @@ Edits and pause state are in memory, per process instance, and history is too. A
 
 ## Client configuration
 
-Replace the URL, and supply the token from the environment. Never commit a token.
+Replace the URL. Supply the token at run time: from the `CRON_TOKEN` environment variable (Claude Code, Cursor) or a password prompt (VS Code). Never commit a token.
 
 Claude Code:
 

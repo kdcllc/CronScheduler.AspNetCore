@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 
 using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.Internal;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,6 +34,16 @@ internal static class SchedulerTools
         LogLevel.Error,
         new EventId(1, "McpToolFailed"),
         "The MCP tool {Tool} failed.");
+
+    private static readonly Action<ILogger, string, Exception?> LogToolCancelled = LoggerMessage.Define<string>(
+        LogLevel.Debug,
+        new EventId(2, "McpToolCancelled"),
+        "The MCP tool {Tool} was cancelled.");
+
+    private static readonly Action<ILogger, string, Exception?> LogToolRefused = LoggerMessage.Define<string>(
+        LogLevel.Warning,
+        new EventId(3, "McpToolRefused"),
+        "The MCP tool {Tool} refused an unauthorized call.");
 
     private static McpJsonContext Json => McpJsonContext.Default;
 
@@ -131,6 +143,12 @@ internal static class SchedulerTools
 
             return Result(new TriggerResult(accepted), Json.TriggerResult);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            Log(services, LogToolCancelled, "trigger_job", null);
+
+            return Error("The tool 'trigger_job' was cancelled.");
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return Failed(services, "trigger_job", ex);
@@ -203,17 +221,46 @@ internal static class SchedulerTools
         }
     }
 
-    // the exception is logged and not returned: it may carry details the caller must not see.
-    private static CallToolResult Failed(IServiceProvider services, string tool, Exception ex)
+    // returns the error to answer with, or null to run the tool. Anything unexpected refuses the call.
+    public static async Task<CallToolResult?> AuthorizeAsync(IServiceProvider? services, string tool)
     {
-        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("CronScheduler.Mcp");
+        try
+        {
+            var context = services?.GetService<IHttpContextAccessor>()?.HttpContext;
+
+            if (context != null && await EndpointAuthorizationGuard.IsAuthorizedAsync(context))
+            {
+                return null;
+            }
+
+            Log(services, LogToolRefused, tool, null);
+
+            return Error(
+                $"Not authorized to call {tool}. Secure the MCP endpoint with an authorization policy (RequireAuthorization) "
+                + "or set CronSchedulerMcpOptions.AuthorizeToolCalls = false if you authorize it yourself.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return Failed(services, tool, ex);
+        }
+    }
+
+    // the exception is logged and not returned: it may carry details the caller must not see.
+    private static CallToolResult Failed(IServiceProvider? services, string tool, Exception ex)
+    {
+        Log(services, LogToolFailed, tool, ex);
+
+        return Error($"The tool '{tool}' failed. See the application log.");
+    }
+
+    private static void Log(IServiceProvider? services, Action<ILogger, string, Exception?> log, string tool, Exception? ex)
+    {
+        var logger = services?.GetService<ILoggerFactory>()?.CreateLogger("CronScheduler.Mcp");
 
         if (logger != null)
         {
-            LogToolFailed(logger, tool, ex);
+            log(logger, tool, ex);
         }
-
-        return Error($"The tool '{tool}' failed. See the application log.");
     }
 
     private static CallToolResult UnknownJob(string name)
