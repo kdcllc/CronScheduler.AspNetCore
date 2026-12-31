@@ -11,7 +11,7 @@ The transport is stateless streamable HTTP, and the endpoint maps POST only. Wit
 
 An app that already has an MCP server can add only the tools with `WithCronSchedulerTools` on its `IMcpServerBuilder`. `AuthorizeToolCalls` (default `true`) checks each tool call against the policy of the current endpoint, or the fallback policy, and returns a tool error when there is none or the caller does not meet it, or there is no HTTP request (stdio). Chain `RequireAuthorization` on your `MapMcp`. Set it to `false` only when the app authorizes callers itself; then anyone who reaches the endpoint can run and pause jobs.
 
-- `tools/list` is not guarded (tool names and descriptions only, no job data).
+- With `AuthorizeToolCalls` on (the default), the `tools/list` result of an unauthorized caller does not include the CronScheduler tools. Tools from other libraries stay listed. On a `MapMcp` with no authorization policy and no fallback policy, the CronScheduler tools are hidden from everyone.
 - A stateful custom `MapMcp` with `PerSessionExecutionContext = true` refuses authorized callers too.
 - With the legacy SSE transport, the guard sees the context of the SSE `GET` request.
 - `errorMessage` and `errorDetail` can contain exception text and stack traces. In production set `SchedulerMonitorOptions.CaptureExceptionDetails = false`.
@@ -39,7 +39,7 @@ An app that already has an MCP server can add only the tools with `WithCronSched
 | `pause_job`, `resume_job` | `name` | not `ReadOnly` |
 | `update_job_schedule` | `name`, `cronSchedule`, `cronTimeZone` (omit `cronTimeZone` to keep the job's current time zone) | edits allowed |
 
-Edits and pause state are in memory, per process instance, and history is too. An options reload replaces an edit.
+Run history is in memory, per process instance. By default edits and pause state are too, and an options reload replaces an edit. With an [options store](storage.md) edits and pause state are saved, and other instances see them at the next poll.
 
 ## Client configuration
 

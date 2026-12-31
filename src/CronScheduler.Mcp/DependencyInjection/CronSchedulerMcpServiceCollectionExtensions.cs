@@ -58,6 +58,7 @@ public static class CronSchedulerMcpServiceCollectionExtensions
     /// <remarks>
     /// Every tool call is authorized against the policy of the endpoint, or the fallback policy, and refused when
     /// there is none, so protect your <c>MapMcp</c> endpoint, for example with <c>RequireAuthorization</c>.
+    /// The same check hides these tools from <c>tools/list</c>; other tools of the server stay listed.
     /// See <see cref="CronSchedulerMcpOptions.AuthorizeToolCalls"/> to authorize the callers yourself.
     /// </remarks>
     /// <param name="builder">The MCP server builder.</param>
@@ -84,6 +85,7 @@ public static class CronSchedulerMcpServiceCollectionExtensions
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<McpServerOptions>, CronSchedulerToolsSetup>());
         builder.Services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<CronSchedulerMcpOptions>, CronSchedulerMcpOptionsValidator>());
+        builder.WithRequestFilters(filters => filters.AddListToolsFilter(CronSchedulerToolsSetup.FilterListTools));
 
         return builder;
     }

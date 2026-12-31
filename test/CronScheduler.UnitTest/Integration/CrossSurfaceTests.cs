@@ -15,16 +15,31 @@ namespace CronScheduler.UnitTest.Integration;
 
 public class CrossSurfaceTests
 {
-    [Fact]
-    public async Task Both_Surfaces_Reject_Anonymous_Requests()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Both_Surfaces_Reject_Anonymous_Requests(bool fallbackPolicy)
     {
-        await using var host = await IntegrationHost.StartAsync();
+        await using var host = await IntegrationHost.StartAsync(fallbackPolicy);
 
         using var dashboard = await host.SendAsync(HttpMethod.Get, "/cron/api/jobs", authenticated: false);
         using var mcp = await host.SendAsync(HttpMethod.Post, "/mcp", "{}", authenticated: false);
 
         Assert.Equal(HttpStatusCode.Unauthorized, dashboard.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, mcp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Advance_Wakes_The_Sleeping_Scheduler_Loop()
+    {
+        await using var host = await IntegrationHost.StartAsync();
+        await host.Time.LoopSleepingAsync();
+
+        // due in 10 seconds, without a wake: the loop still sleeps toward its 30 second limit.
+        host.Wrapper(IntegrationHost.Scheduled).NextRunTime = host.Time.GetUtcNow().AddSeconds(10);
+        host.Advance(TimeSpan.FromSeconds(10));
+
+        await host.ScheduledJob.StartedAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
     [Fact]

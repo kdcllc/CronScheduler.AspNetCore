@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -101,7 +102,7 @@ internal sealed class CronSchedulerToolsSetup : IConfigureOptions<McpServerOptio
             authorize,
             SchedulerTools.PauseJob,
             "pause_job",
-            "Stops scheduled runs of a job until resume_job is called. A run in progress is not canceled. The state is lost when the application restarts.",
+            "Stops scheduled runs of a job until resume_job is called. A run in progress is not canceled. The paused state is saved when the application uses a persistent options store; otherwise it is lost when the application restarts.",
             readOnly: false,
             destructive: false,
             idempotent: true);
@@ -125,10 +126,35 @@ internal sealed class CronSchedulerToolsSetup : IConfigureOptions<McpServerOptio
             authorize,
             SchedulerTools.UpdateJobSchedule,
             "update_job_schedule",
-            "Replaces the cron schedule of a job. The change is in memory and is lost when the application restarts. Call validate_schedule first.",
+            "Replaces the cron schedule of a job. The change is saved when the application uses a persistent options store; otherwise it is kept in memory and lost when the application restarts. Call validate_schedule first.",
             readOnly: false,
             destructive: true,
             idempotent: true);
+    }
+
+    // drops the guarded tools from tools/list for a caller that could not call them. Tools are matched by the
+    // registered instance, so a tool of the application with the same name stays listed.
+    public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> FilterListTools(
+        McpRequestHandler<ListToolsRequestParams, ListToolsResult> next)
+    {
+        return async (request, cancellationToken) =>
+        {
+            var result = await next(request, cancellationToken);
+            var tools = request.Server.ServerOptions.ToolCollection;
+            var guarded = result.Tools.Where(IsGuarded).ToList();
+
+            if (guarded.Count > 0 && !await SchedulerTools.CanListAsync(request.Services, cancellationToken))
+            {
+                result.Tools = result.Tools.Except(guarded).ToList();
+            }
+
+            return result;
+
+            bool IsGuarded(Tool listed)
+            {
+                return tools != null && tools.TryGetPrimitive(listed.Name, out var tool) && tool is AuthorizedTool;
+            }
+        };
     }
 
     private static void Add(
@@ -168,7 +194,7 @@ internal sealed class CronSchedulerToolsSetup : IConfigureOptions<McpServerOptio
             RequestContext<CallToolRequestParams> request,
             CancellationToken cancellationToken = default)
         {
-            var refused = await SchedulerTools.AuthorizeAsync(request.Services, ProtocolTool.Name);
+            var refused = await SchedulerTools.AuthorizeAsync(request.Services, ProtocolTool.Name, cancellationToken);
 
             return refused ?? await base.InvokeAsync(request, cancellationToken);
         }

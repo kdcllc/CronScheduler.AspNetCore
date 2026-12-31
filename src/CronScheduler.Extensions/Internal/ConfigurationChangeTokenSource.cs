@@ -1,6 +1,8 @@
 using System;
+using System.Threading;
 
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.Extensions.Storage;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,39 +77,69 @@ internal sealed class GuardedChangeTokenSource<TOptions> : IOptionsChangeTokenSo
 
     public IChangeToken GetChangeToken()
     {
-        return new GuardedChangeToken(this, _source.GetChangeToken());
+        return new GuardedChangeToken(
+            _source.GetChangeToken(),
+            ex => _logger?.ScheduleReloadFailed(Name, _section["CronSchedule"] ?? string.Empty, ex));
+    }
+}
+
+/// <summary>
+/// The change token of the options store for one job, so a change of its row reloads the job's options.
+/// </summary>
+internal sealed class StoreChangeTokenSource : IOptionsChangeTokenSource<SchedulerOptions>
+{
+    private readonly ISchedulerOptionsStore? _store;
+    private readonly ILogger? _logger;
+
+    public StoreChangeTokenSource(string name, ISchedulerOptionsStore? store, ILogger? logger)
+    {
+        _store = store;
+        _logger = logger;
+        Name = name;
     }
 
-    private sealed class GuardedChangeToken : IChangeToken
+    public string Name { get; }
+
+    public IChangeToken GetChangeToken()
     {
-        private readonly GuardedChangeTokenSource<TOptions> _owner;
-        private readonly IChangeToken _token;
+        return new GuardedChangeToken(
+            _store?.GetChangeToken() ?? new CancellationChangeToken(CancellationToken.None),
+            ex => _logger?.ScheduleReloadFailed(Name, string.Empty, ex));
+    }
+}
 
-        public GuardedChangeToken(GuardedChangeTokenSource<TOptions> owner, IChangeToken token)
-        {
-            _owner = owner;
-            _token = token;
-        }
+/// <summary>
+/// A change token whose callbacks do not throw.
+/// </summary>
+internal sealed class GuardedChangeToken : IChangeToken
+{
+    private readonly IChangeToken _token;
+    private readonly Action<Exception> _onError;
 
-        public bool HasChanged => _token.HasChanged;
+    public GuardedChangeToken(IChangeToken token, Action<Exception> onError)
+    {
+        _token = token;
+        _onError = onError;
+    }
 
-        public bool ActiveChangeCallbacks => _token.ActiveChangeCallbacks;
+    public bool HasChanged => _token.HasChanged;
 
-        public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
-        {
-            return _token.RegisterChangeCallback(
-                s =>
+    public bool ActiveChangeCallbacks => _token.ActiveChangeCallbacks;
+
+    public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
+    {
+        return _token.RegisterChangeCallback(
+            s =>
+            {
+                try
                 {
-                    try
-                    {
-                        callback(s);
-                    }
-                    catch (Exception ex) when (ex is not OutOfMemoryException)
-                    {
-                        _owner._logger?.ScheduleReloadFailed(_owner.Name, _owner._section["CronSchedule"] ?? string.Empty, ex);
-                    }
-                },
-                state);
-        }
+                    callback(s);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    _onError(ex);
+                }
+            },
+            state);
     }
 }

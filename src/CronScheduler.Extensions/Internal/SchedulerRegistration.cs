@@ -16,6 +16,9 @@ namespace CronScheduler.Extensions.Internal;
 
 internal class SchedulerRegistration : ISchedulerRegistration
 {
+    // how often a reload reads the options again when a newer schedule was published in the meantime.
+    private const int MaxRereads = 3;
+
     private readonly IOptionsMonitor<SchedulerOptions> _optionsMonitor;
     private readonly ILogger<SchedulerRegistration> _logger;
     private readonly ConcurrentDictionary<string, IScheduledJob> _jobs = new ConcurrentDictionary<string, IScheduledJob>();
@@ -25,6 +28,13 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
     // what each job was last scheduled from; written under _publishGate together with its wrapper.
     private readonly ConcurrentDictionary<string, JobDefinition> _definitions = new ConcurrentDictionary<string, JobDefinition>();
+
+    // the jobs whose options were passed to AddOrUpdate and not reloaded since; written under _publishGate.
+    private readonly ConcurrentDictionary<string, bool> _explicit = new ConcurrentDictionary<string, bool>();
+    private readonly IOptionsMonitorCache<SchedulerOptions>? _optionsCache;
+
+    // null with the default store, where configuration wins.
+    private readonly SchedulerOptionsStoreState? _store;
 
     // the names that had a schedule at least once since their last Remove; only they skip RunImmediately.
     private readonly ConcurrentDictionary<string, bool> _everScheduled = new ConcurrentDictionary<string, bool>();
@@ -49,8 +59,12 @@ internal class SchedulerRegistration : ISchedulerRegistration
         IEnumerable<JobDescriptor> descriptors,
         IServiceProvider? services,
         TimeProvider? timeProvider = null,
-        SchedulerValidationSettings? validation = null)
+        SchedulerValidationSettings? validation = null,
+        IOptionsMonitorCache<SchedulerOptions>? optionsCache = null,
+        SchedulerOptionsStoreState? store = null)
     {
+        _optionsCache = optionsCache;
+        _store = store?.IsDefault == false ? store : null;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -112,7 +126,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
     public bool AddOrUpdate(string jobName, IScheduledJob job, SchedulerOptions options)
     {
-        return AddJob(jobName, job, options);
+        return AddJob(jobName, job, options, isExplicit: true);
     }
 
     public bool AddOrUpdate(IScheduledJob job)
@@ -124,7 +138,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
     {
         var options = _optionsMonitor.Get(jobName);
 
-        return AddJob(jobName, job, options);
+        return AddJob(jobName, job, options, isExplicit: false);
     }
 
     public bool Remove(string jobName)
@@ -140,6 +154,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
             removed = _jobs.TryRemove(jobName, out _)
                 && _wrappedJobs.TryRemove(jobName, out _);
             _definitions.TryRemove(jobName, out _);
+            _explicit.TryRemove(jobName, out _);
         }
 
         Removed?.Invoke(jobName);
@@ -193,6 +208,35 @@ internal class SchedulerRegistration : ISchedulerRegistration
     }
 
     /// <summary>
+    /// Whether the current options of the job were passed to <c>AddOrUpdate</c>, not read from the options.
+    /// </summary>
+    internal bool IsExplicit(string jobName)
+    {
+        return _explicit.ContainsKey(jobName);
+    }
+
+    /// <summary>
+    /// Reloads the options of one job, as a change signalled by its change token does.
+    /// </summary>
+    internal void ReloadFromStore(string jobName)
+    {
+        if (_optionsCache == null || !_jobs.TryGetValue(jobName, out var job))
+        {
+            return;
+        }
+
+        try
+        {
+            _optionsCache.TryRemove(jobName);
+            Reload(jobName, job, _optionsMonitor.Get(jobName));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.ScheduleReloadFailed(jobName, string.Empty, ex);
+        }
+    }
+
+    /// <summary>
     /// Replaces the schedule of a registered job in memory, keeping its instance and overlap policy.
     /// </summary>
     /// <param name="jobName">The name of the job.</param>
@@ -208,6 +252,22 @@ internal class SchedulerRegistration : ISchedulerRegistration
         string cronSchedule,
         TimeZoneInfo? timeZone,
         Func<int?, TimeZoneInfo, CronExpression?> parse,
+        out (bool Known, bool NoFutureOccurrence, string CronSchedule, string TimeZone, string NewTimeZone) change)
+    {
+        return TryReschedule(jobName, cronSchedule, timeZone, parse, null, out change);
+    }
+
+    /// <summary>
+    /// Does <see cref="TryReschedule(string, string, TimeZoneInfo?, Func{int?, TimeZoneInfo, CronExpression?}, out ValueTuple{bool, bool, string, string, string})"/>
+    /// and calls <paramref name="save"/> under the publish gate with the new definition before it is published;
+    /// <see langword="false"/> publishes nothing.
+    /// </summary>
+    internal bool TryReschedule(
+        string jobName,
+        string cronSchedule,
+        TimeZoneInfo? timeZone,
+        Func<int?, TimeZoneInfo, CronExpression?> parse,
+        Func<JobDefinition, bool>? save,
         out (bool Known, bool NoFutureOccurrence, string CronSchedule, string TimeZone, string NewTimeZone) change)
     {
         change = (false, false, string.Empty, string.Empty, string.Empty);
@@ -262,8 +322,16 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 wrapper.IsImmediatePending = true;
             }
 
-            _definitions[jobName] = definition.Override(cronSchedule, zone.Id);
+            var updated = definition.Override(cronSchedule, zone.Id);
+
+            if (save?.Invoke(updated) == false)
+            {
+                return false;
+            }
+
+            _definitions[jobName] = updated;
             _wrappedJobs[jobName] = wrapper;
+            _store?.For(jobName).CountPublish();
             _everScheduled[jobName] = true;
             _scheduleFailures.TryRemove(jobName, out _);
         }
@@ -343,13 +411,48 @@ internal class SchedulerRegistration : ISchedulerRegistration
         }
     }
 
+    // options read before a newer publish of the job are discarded and read again.
     private void Reload(string name, IScheduledJob job, SchedulerOptions options)
+    {
+        for (var rereads = 0; !TryReload(name, job, options); rereads++)
+        {
+            if (rereads == MaxRereads)
+            {
+                _logger.ScheduleReloadSuperseded(name);
+
+                return;
+            }
+
+            // removed in the meantime.
+            if (_optionsCache == null || !_jobs.TryGetValue(name, out var current))
+            {
+                return;
+            }
+
+            job = current;
+
+            try
+            {
+                _optionsCache.TryRemove(name);
+                options = _optionsMonitor.Get(name);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger.ScheduleReloadFailed(name, string.Empty, ex);
+
+                return;
+            }
+        }
+    }
+
+    // false when the options are superseded, so nothing was published.
+    private bool TryReload(string name, IScheduledJob job, SchedulerOptions options)
     {
         if (string.IsNullOrEmpty(options.CronSchedule))
         {
             _logger.ScheduleReloadFailed(name, options.CronSchedule, null);
 
-            return;
+            return true;
         }
 
         // a running schedule is not moved to local time because of an unknown zone.
@@ -364,23 +467,39 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 _logger.TimeZoneParseFailure(name, options.CronTimeZone, ex);
                 _logger.ScheduleReloadFailed(name, options.CronSchedule, ex);
 
-                return;
+                return true;
             }
         }
 
+        var superseded = false;
+
         try
         {
-            AddJob(name, job, options);
+            AddJob(name, job, options, isExplicit: false, isReload: true, out superseded);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // never throw out of the OnChange callback; the previous schedule stays.
             _logger.ScheduleReloadFailed(name, options.CronSchedule, ex);
         }
+
+        return !superseded;
     }
 
-    private bool AddJob(string name, IScheduledJob job, SchedulerOptions options)
+    private bool AddJob(string name, IScheduledJob job, SchedulerOptions options, bool isExplicit)
     {
+        return AddJob(name, job, options, isExplicit, isReload: false, out _);
+    }
+
+    private bool AddJob(
+        string name,
+        IScheduledJob job,
+        SchedulerOptions options,
+        bool isExplicit,
+        bool isReload,
+        out bool superseded)
+    {
+        superseded = false;
         var failures = new List<string>();
         SchedulerTaskWrapper? wrapped;
         DateTimeOffset currentTimeUtc;
@@ -392,7 +511,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
         catch (Exception ex)
         {
             failures.Add($"job '{name}': CronSchedule '{options.CronSchedule}' is invalid: {ex.Message}");
-            RecordUnscheduled(name, job, options);
+            RecordUnscheduled(name, job, options, isExplicit);
             throw;
         }
         finally
@@ -410,13 +529,20 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
         if (wrapped == null)
         {
-            RecordUnscheduled(name, job, options);
+            RecordUnscheduled(name, job, options, isExplicit);
 
             return false;
         }
 
         lock (_publishGate)
         {
+            if (isReload && _store?.IsSuperseded(name, options) == true)
+            {
+                superseded = true;
+
+                return false;
+            }
+
             // a first immediate run that has not started yet survives an update. Read here, not before
             // Create, so a run restored in the meantime is not lost.
             var runImmediately = _everScheduled.ContainsKey(name)
@@ -429,9 +555,14 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 wrapped.IsImmediatePending = true;
             }
 
-            Accept(name, job, options, wrapped.TimeZoneInfo.Id);
+            Accept(name, job, options, wrapped.TimeZoneInfo.Id, isExplicit);
             _wrappedJobs[name] = wrapped;
             _everScheduled[name] = true;
+
+            if (isReload)
+            {
+                _store?.For(name).CountPublish();
+            }
         }
 
         Wake();
@@ -440,8 +571,17 @@ internal class SchedulerRegistration : ISchedulerRegistration
     }
 
     // the only place an add or update changes the job; must be called while holding _publishGate.
-    private void Accept(string name, IScheduledJob job, SchedulerOptions options, string timeZone)
+    private void Accept(string name, IScheduledJob job, SchedulerOptions options, string timeZone, bool isExplicit)
     {
+        if (isExplicit)
+        {
+            _explicit[name] = true;
+        }
+        else
+        {
+            _explicit.TryRemove(name, out _);
+        }
+
         _jobs[name] = job;
         _definitions[name] = new JobDefinition(options, timeZone);
 
@@ -452,7 +592,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
     }
 
     // a job that keeps its previous wrapper is left unchanged by a failed update.
-    private void RecordUnscheduled(string name, IScheduledJob job, SchedulerOptions options)
+    private void RecordUnscheduled(string name, IScheduledJob job, SchedulerOptions options, bool isExplicit)
     {
         string timeZone;
 
@@ -469,7 +609,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
         {
             if (!_wrappedJobs.ContainsKey(name))
             {
-                Accept(name, job, options, timeZone);
+                Accept(name, job, options, timeZone, isExplicit);
             }
         }
     }

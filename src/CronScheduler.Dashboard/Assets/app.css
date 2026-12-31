@@ -50,6 +50,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflo
 .zone-note { margin: 0 12px 0 auto; font-size: 12px; }
 /* room for "keep current (<zone>)". */
 #zone { width: 22em; max-width: 100%; }
+/* a flex item does not shrink below its content without this. */
+.editor label { min-width: 0; max-width: 100%; }
 @media (max-width: 600px) {
   header { flex-wrap: wrap; gap: 8px; padding: 12px; }
   .zone-note { order: 1; flex-basis: 100%; margin: 0; }

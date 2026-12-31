@@ -4,9 +4,11 @@ using System.Threading.Tasks;
 
 using CronScheduler.Extensions.Internal;
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.Extensions.Storage;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -58,6 +60,41 @@ namespace Microsoft.Extensions.DependencyInjection
         public IServiceCollection ValidateOnStart(bool enabled = true)
         {
             Services.Replace(ServiceDescriptor.Singleton(new SchedulerValidationSettings(enabled)));
+
+            return Services;
+        }
+
+        /// <summary>
+        /// Registers <typeparamref name="TStore"/> as the singleton <see cref="ISchedulerOptionsStore"/>.
+        /// It replaces any store registered earlier; the last call wins.
+        /// </summary>
+        /// <typeparam name="TStore">The type of the store.</typeparam>
+        /// <returns></returns>
+        public IServiceCollection UseOptionsStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStore>()
+            where TStore : class, ISchedulerOptionsStore
+        {
+            Services.RemoveAll<ISchedulerOptionsStore>();
+            Services.AddSingleton<ISchedulerOptionsStore, TStore>();
+
+            return Services;
+        }
+
+        /// <summary>
+        /// Registers the store that <paramref name="factory"/> creates as the singleton <see cref="ISchedulerOptionsStore"/>.
+        /// It replaces any store registered earlier; the last call wins.
+        /// </summary>
+        /// <param name="factory">The factory that creates the store.</param>
+        /// <returns></returns>
+        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
+        public IServiceCollection UseOptionsStore(Func<IServiceProvider, ISchedulerOptionsStore> factory)
+        {
+            if (factory is null)
+            {
+                throw new ArgumentNullException(nameof(factory));
+            }
+
+            Services.RemoveAll<ISchedulerOptionsStore>();
+            Services.AddSingleton(factory);
 
             return Services;
         }
@@ -325,6 +362,17 @@ namespace Microsoft.Extensions.DependencyInjection
                     configure?.Invoke(o);
                     o.JobName = name;
                 });
+
+            AddStoreChangeTokenSource(name);
+        }
+
+        private void AddStoreChangeTokenSource(string name)
+        {
+            Services.AddSingleton<IOptionsChangeTokenSource<SchedulerOptions>>(
+                sp => new StoreChangeTokenSource(
+                    name,
+                    sp.GetService<ISchedulerOptionsStore>(),
+                    sp.GetService<ILogger<SchedulerRegistration>>()));
         }
 
 #if NET
@@ -380,6 +428,7 @@ namespace Microsoft.Extensions.DependencyInjection
 
             // the scheduler's view of the job: reloaded through the section's change token.
             Services.AddConfigurationChangeTokenSource<SchedulerOptions>(path, name);
+            AddStoreChangeTokenSource(name);
 
             // the named options above are already that view; copying them onto themselves would recurse.
             if (typeof(TJobOptions) == typeof(SchedulerOptions))

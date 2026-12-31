@@ -189,7 +189,7 @@ public class DashboardApiTests
 
         using var trigger = await host.SendAsync(HttpMethod.Post, "/cron/api/job/trigger" + query);
         Assert.True((await DashboardTestHost.ReadJsonAsync(trigger)).GetProperty("accepted").GetBoolean());
-        await SchedulerHarness.UntilAsync(() => host.Monitor.GetJob(name) is { IsRunning: true }, "the run");
+        await SchedulerHarness.UntilAsync(() => host.Monitor.GetRuns(name).Count > 0, "the run");
 
         var run = (await host.GetJsonAsync("/cron/api/job/runs" + query)).EnumerateArray().Single();
         Assert.Equal(name, run.GetProperty("jobName").GetString());

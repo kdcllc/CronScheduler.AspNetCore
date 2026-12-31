@@ -9,6 +9,7 @@
     <ProjectReference Include="..\CronScheduler.Extensions\CronScheduler.Extensions.csproj" />
     <ProjectReference Include="..\CronScheduler.Dashboard\CronScheduler.Dashboard.csproj" />
     <ProjectReference Include="..\CronScheduler.Mcp\CronScheduler.Mcp.csproj" />
+    <ProjectReference Include="..\CronScheduler.Storage.Sqlite\CronScheduler.Storage.Sqlite.csproj" />
   </ItemGroup>
 
 </Project>

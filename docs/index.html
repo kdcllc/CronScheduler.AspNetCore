@@ -97,7 +97,7 @@
     <div class="wrap">
       <h2>Why CronScheduler</h2>
       <div class="grid">
-        <article class="card"><h3>Lightweight and in-process</h3><p>Cron jobs run inside your .NET Generic Host. There is no separate server and no job database, which makes it a simpler alternative to Quartz and Hangfire when you do not need persistent job storage.</p></article>
+        <article class="card"><h3>Lightweight and in-process</h3><p>Cron jobs run inside your .NET Generic Host. There is no separate server and, by default, no job database, which makes it a simpler alternative to Quartz and Hangfire when you do not need persistent job storage. Schedule edits and pause state persist with an options store (a <code>CronScheduler.Storage.*</code> package or your own <code>ISchedulerOptionsStore</code>).</p></article>
         <article class="card"><h3>Safe by default</h3><p>No overlapping runs unless you choose them, a new dependency injection scope for each run, and startup validation of every job.</p></article>
         <article class="card"><h3>Kubernetes and Docker friendly</h3><p><code>IStartupJob</code> finishes async initialization, such as database migrations, before the app starts serving requests. Run the jobs with <code>await app.RunStartupJobsAsync()</code> before <code>RunAsync</code>.</p></article>
         <article class="card"><h3>Native AOT</h3><p>The <code>net10.0</code> build of the scheduler is AOT compatible. Testable with <code>TimeProvider</code>.</p></article>
@@ -175,7 +175,7 @@
 dotnet add package CronScheduler.AspNetCore
 dotnet add package CronScheduler.Dashboard
 dotnet add package CronScheduler.Mcp</code></pre>
-      <p>Most apps need only <code>CronScheduler.Extensions</code>. Add <code>CronScheduler.AspNetCore</code> only for the legacy <code>IWebHost</code> extension on <code>netstandard2.0</code>; it has no API on <code>net10.0</code>. The dashboard and MCP packages are optional.</p>
+      <p>Most apps need only <code>CronScheduler.Extensions</code>. Add <code>CronScheduler.AspNetCore</code> only for the legacy <code>IWebHost</code> extension on <code>netstandard2.0</code>; it has no API on <code>net10.0</code>. The dashboard, MCP and storage packages are optional.</p>
     </div>
   </section>
 
@@ -190,6 +190,8 @@ dotnet add package CronScheduler.Mcp</code></pre>
           <tr><td><a href="https://www.nuget.org/packages/CronScheduler.AspNetCore">CronScheduler.AspNetCore</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.AspNetCore"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.AspNetCore.svg" alt="Latest CronScheduler.AspNetCore version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Legacy <code>IWebHost</code> extension</td><td><code>net10.0</code>, <code>netstandard2.0</code></td></tr>
           <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Dashboard">CronScheduler.Dashboard</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Dashboard"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Dashboard.svg" alt="Latest CronScheduler.Dashboard version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Web dashboard and JSON API</td><td><code>net10.0</code></td></tr>
           <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Mcp">CronScheduler.Mcp</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Mcp"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Mcp.svg" alt="Latest CronScheduler.Mcp version on NuGet" width="90" height="20" loading="lazy"></a></td><td>MCP endpoint for AI agents</td><td><code>net10.0</code></td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Storage.EntityFrameworkCore">CronScheduler.Storage.EntityFrameworkCore</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Storage.EntityFrameworkCore"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Storage.EntityFrameworkCore.svg" alt="Latest CronScheduler.Storage.EntityFrameworkCore version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Options store on any EF Core provider</td><td><code>net10.0</code></td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Storage.Sqlite">CronScheduler.Storage.Sqlite</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Storage.Sqlite"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Storage.Sqlite.svg" alt="Latest CronScheduler.Storage.Sqlite version on NuGet" width="90" height="20" loading="lazy"></a></td><td>SQLite options store</td><td><code>net10.0</code></td></tr>
         </tbody>
       </table>
       </div>
@@ -264,7 +266,7 @@ public class CleanupJob : IScheduledJob
       <h2>Built for AI agents</h2>
       <h3>MCP server</h3>
       <p><code>CronScheduler.Mcp</code> exposes your jobs over the Model Context Protocol with stateless streamable HTTP. It fails closed like the dashboard.</p>
-      <p>If you add the tools to your own MCP server with <code>WithCronSchedulerTools</code>, <code>AuthorizeToolCalls</code> (on by default) checks each tool call against the policy of your endpoint, or the fallback policy, and refuses it without one. <code>tools/list</code> is not guarded. Set <code>AuthorizeToolCalls = false</code> only when your application authorizes the callers itself.</p>
+      <p>If you add the tools to your own MCP server with <code>WithCronSchedulerTools</code>, <code>AuthorizeToolCalls</code> (on by default) checks each tool call against the policy of your endpoint, or the fallback policy, and refuses it without one. With it on, the <code>tools/list</code> result of an unauthorized caller does not include the CronScheduler tools. Set <code>AuthorizeToolCalls = false</code> only when your application authorizes the callers itself.</p>
       <pre><code>builder.Services.AddCronSchedulerMcp(o =&gt; o.ReadOnly = true);
 
 app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronscheduler</code></pre>
@@ -314,7 +316,7 @@ app.MapHealthChecks("/health");</code></pre>
       <pre><code>builder.Services.AddOpenTelemetry()
     .WithTracing(tracing =&gt; tracing.AddSource(CronSchedulerDiagnostics.ActivitySourceName))
     .WithMetrics(metrics =&gt; metrics.AddMeter(CronSchedulerDiagnostics.MeterName));</code></pre>
-      <p class="note"><strong>State is per process instance.</strong> Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart.</p>
+      <p class="note"><strong>State is per process instance.</strong> Manual triggers, run history and startup job results are held in memory. So are pause state and live schedule edits by default: they are not shared across replicas and are lost on restart. With an <a href="articles/storage.html">options store</a>, edits and pause state are shared and survive restarts.</p>
       <p><a href="articles/monitoring.html">Monitoring guide</a> and <a href="articles/observability.html">observability guide</a></p>
     </div>
   </section>
@@ -336,7 +338,7 @@ app.MapHealthChecks("/health");</code></pre>
   <section id="releases">
     <div class="wrap">
       <h2>Releases</h2>
-      <p>Version 5.1.1 is a fix release: the MCP tools now authorize every call by default, and the dashboard has fixes for job names, durations, time zones, expired sessions and narrow screens. Version 5.1.0 added the monitoring API, the health check, the <code>CronScheduler.Dashboard</code> and <code>CronScheduler.Mcp</code> packages and the agent skill. Version 5.1.0 has no breaking change for existing code. Before you upgrade to 5.1.1, read the <a href="articles/migration-5.html">upgrade notes</a>.</p>
+      <p>Version 5.2.0 adds optional <a href="articles/storage.html">options stores</a> that save schedules and pause state, with no breaking change. Version 5.1.1 is a fix release: the MCP tools now authorize every call by default, and the dashboard has fixes for job names, durations, time zones, expired sessions and narrow screens. Version 5.1.0 added the monitoring API, the health check, the <code>CronScheduler.Dashboard</code> and <code>CronScheduler.Mcp</code> packages and the agent skill. Version 5.1.0 has no breaking change for existing code. Before you upgrade to 5.1.1, read the <a href="articles/migration-5.html">upgrade notes</a>.</p>
       <ul class="list">
         <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/CHANGELOG.md">CHANGELOG</a></li>
         <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/releases">GitHub releases</a></li>

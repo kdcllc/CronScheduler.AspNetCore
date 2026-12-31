@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
@@ -97,6 +98,51 @@ public sealed class TypedJob : IScheduledJob
     }
 }
 
+/// <summary>A fake clock that signals when the scheduler loop or the store poller starts to sleep.</summary>
+public sealed class ObservedTimeProvider : FakeTimeProvider
+{
+    private readonly SemaphoreSlim _loop = new(0);
+    private readonly SemaphoreSlim _poller = new(0);
+
+    public ObservedTimeProvider(DateTimeOffset start)
+        : base(start)
+    {
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        var caller = new StackTrace().ToString();
+
+        if (caller.Contains("SchedulerHostedService", StringComparison.Ordinal))
+        {
+            _loop.Release();
+        }
+        else if (caller.Contains("CronSchedulerStorePoller", StringComparison.Ordinal))
+        {
+            _poller.Release();
+        }
+
+        return timer;
+    }
+
+    /// <summary>Completes once per delay of the scheduler loop.</summary>
+    public async Task LoopSleepingAsync()
+    {
+        Assert.True(
+            await _loop.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken),
+            "The scheduler loop did not go to sleep.");
+    }
+
+    /// <summary>Completes once per delay of the store poller; the poll before it is then applied.</summary>
+    public async Task PollerSleepingAsync()
+    {
+        Assert.True(
+            await _poller.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken),
+            "The store poller did not go to sleep.");
+    }
+}
+
 /// <summary>One host with the scheduler, the dashboard, the MCP endpoint and the health check.</summary>
 public sealed class IntegrationHost : IAsyncDisposable
 {
@@ -109,7 +155,7 @@ public sealed class IntegrationHost : IAsyncDisposable
 
     private readonly IHost _host;
 
-    private IntegrationHost(IHost host, FakeTimeProvider time, SignalJob failing, SignalJob queued, SignalJob scheduled, SignalJob dotDot, SignalJob typed)
+    private IntegrationHost(IHost host, ObservedTimeProvider time, SignalJob failing, SignalJob queued, SignalJob scheduled, SignalJob dotDot, SignalJob typed)
     {
         _host = host;
         Time = time;
@@ -121,7 +167,7 @@ public sealed class IntegrationHost : IAsyncDisposable
         Http = host.GetTestClient();
     }
 
-    public FakeTimeProvider Time { get; }
+    public ObservedTimeProvider Time { get; }
 
     public SignalJob FailingJob { get; }
 
@@ -137,9 +183,16 @@ public sealed class IntegrationHost : IAsyncDisposable
 
     public McpClient Mcp { get; private set; } = null!;
 
-    public static async Task<IntegrationHost> StartAsync()
+    /// <summary>
+    /// Starts a host. With a <paramref name="connectionString"/> the job options are kept in that SQLite database.
+    /// </summary>
+    public static async Task<IntegrationHost> StartAsync(
+        bool fallbackPolicy = true,
+        string? connectionString = null,
+        string zone = "UTC",
+        string typedSchedule = TypedSchedule)
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 30, TimeSpan.Zero));
+        var time = new ObservedTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 30, TimeSpan.Zero));
         var failing = new SignalJob(Failing);
         var queued = new SignalJob(Queued);
         var scheduled = new SignalJob(Scheduled);
@@ -149,8 +202,8 @@ public sealed class IntegrationHost : IAsyncDisposable
         var host = new HostBuilder()
             .ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                [$"SchedulerJobs:{Typed}:CronSchedule"] = TypedSchedule,
-                [$"SchedulerJobs:{Typed}:CronTimeZone"] = "UTC"
+                [$"SchedulerJobs:{Typed}:CronSchedule"] = typedSchedule,
+                [$"SchedulerJobs:{Typed}:CronTimeZone"] = zone
             }))
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -161,20 +214,30 @@ public sealed class IntegrationHost : IAsyncDisposable
                     services.AddAuthentication(HeaderAuthHandler.Scheme_)
                         .AddScheme<AuthenticationSchemeOptions, HeaderAuthHandler>(HeaderAuthHandler.Scheme_, null);
                     services.AddAuthorization(o =>
-                        o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+                    {
+                        if (fallbackPolicy)
+                        {
+                            o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+                        }
+                    });
 
                     // registered first, so the scheduler resolves this instance.
                     services.AddSingleton(new TypedJob(typed));
                     services.AddScheduler(b =>
                     {
-                        b.AddJob(_ => failing, o => Yearly(o, OverlapPolicy.Allow), jobName: Failing);
-                        b.AddJob(_ => queued, o => Yearly(o, OverlapPolicy.QueueOne), jobName: Queued);
-                        b.AddJob(_ => scheduled, o => Yearly(o, OverlapPolicy.Skip), jobName: Scheduled);
-                        b.AddJob(_ => dotDot, o => Yearly(o, OverlapPolicy.Skip), jobName: DotDot);
+                        b.AddJob(_ => failing, o => Yearly(o, OverlapPolicy.Allow, zone), jobName: Failing);
+                        b.AddJob(_ => queued, o => Yearly(o, OverlapPolicy.QueueOne, zone), jobName: Queued);
+                        b.AddJob(_ => scheduled, o => Yearly(o, OverlapPolicy.Skip, zone), jobName: Scheduled);
+                        b.AddJob(_ => dotDot, o => Yearly(o, OverlapPolicy.Skip, zone), jobName: DotDot);
                         b.AddJob<TypedJob, SchedulerOptions>(jobName: Typed);
+
+                        if (connectionString != null)
+                        {
+                            b.UseSqliteStore(connectionString);
+                        }
                     });
                     services.AddCronSchedulerDashboard();
-                    services.AddCronSchedulerMcp();
+                    services.AddCronSchedulerMcp(o => o.AllowScheduleEdits = true);
 
                     // the MCP server of the application, with the tools' authorization left at its default.
                     services.AddMcpServer().WithCronSchedulerTools();
@@ -185,7 +248,8 @@ public sealed class IntegrationHost : IAsyncDisposable
                     app.UseRouting();
                     app.UseAuthentication();
 
-                    // without the middleware an anonymous call reaches /agent, where only the tools refuse it.
+                    // test-only shortcut, which no application should copy: it skips the authorization middleware
+                    // so that an anonymous call reaches /agent, where only the tools refuse it.
                     app.UseWhen(
                         context => !context.Request.Path.StartsWithSegments("/agent"),
                         branch => branch.UseAuthorization());
@@ -214,6 +278,12 @@ public sealed class IntegrationHost : IAsyncDisposable
     {
         Time.Advance(by);
         ((SchedulerRegistration)_host.Services.GetRequiredService<ISchedulerRegistration>()).Wake();
+    }
+
+    /// <summary>The scheduler's state of a job; changing it does not wake the loop.</summary>
+    internal SchedulerTaskWrapper Wrapper(string jobName)
+    {
+        return _host.Services.GetRequiredService<ISchedulerRegistration>().Jobs[jobName];
     }
 
     /// <summary>Completes when no run of any job is tracked, so its history is recorded.</summary>
@@ -313,11 +383,11 @@ public sealed class IntegrationHost : IAsyncDisposable
         _host.Dispose();
     }
 
-    private static void Yearly(SchedulerOptions options, OverlapPolicy overlap)
+    private static void Yearly(SchedulerOptions options, OverlapPolicy overlap, string zone)
     {
         // far enough ahead that only a trigger or a new schedule runs it.
         options.CronSchedule = "0 0 1 1 *";
-        options.CronTimeZone = "UTC";
+        options.CronTimeZone = zone;
         options.OverlapPolicy = overlap;
     }
 

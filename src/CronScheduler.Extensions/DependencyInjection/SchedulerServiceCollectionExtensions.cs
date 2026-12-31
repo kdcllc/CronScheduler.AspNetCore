@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using CronScheduler.Extensions.Internal;
 using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.Extensions.Storage;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -123,6 +124,11 @@ public static class SchedulerServiceCollectionExtensions
         services.TryAddSingleton<ISchedulerRegistration, SchedulerRegistration>();
 
         services.TryAddSingleton<JobRunner>();
+
+        // a UseOptionsStore call made before this one wins over the default.
+        services.TryAddSingleton<ISchedulerOptionsStore, ConfigurationSchedulerOptionsStore>();
+        services.TryAddSingleton<SchedulerOptionsStoreState>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<SchedulerOptions>, SchedulerOptionsStoreBinding>());
 
         services.TryAddSingleton<SchedulerControl>();
         services.TryAddSingleton<ISchedulerControl>(sp => sp.GetRequiredService<SchedulerControl>());

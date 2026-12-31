@@ -2,10 +2,32 @@
 Change Log
 ===============================================================================
 
+Version 5.2.0
+
+- Added: `ISchedulerOptionsStore`, `StoredJobOptions` and `SchedulerBuilder.UseOptionsStore` in `CronScheduler.Extensions.Storage` and `Microsoft.Extensions.DependencyInjection`, to save job options, schedule edits and pause state. The default store is still configuration, with edits in memory.
+- Added: new package `CronScheduler.Storage.EntityFrameworkCore` (`net10.0`) with `UseEntityFrameworkCoreStore`, `ApplyCronSchedulerStore` for your own `DbContext`, and `CronSchedulerStoreOptions` (`PollInterval` 30 seconds, `EnsureCreated` `true`, `TableName` `CronSchedulerJobs`, `Schema` none).
+- Added: new package `CronScheduler.Storage.Sqlite` (`net10.0`) with `UseSqliteStore`.
+- Added: with a store, configuration seeds a missing row; after that the stored row wins. Schedule edits and pause state survive restarts and are shared between instances through polling.
+- Added: store failure behavior. A schedule edit that cannot be saved fails and leaves the job unchanged. A pause or resume that cannot be saved applies in memory, is logged and is retried. An unreadable or invalid row is logged and the job keeps its last valid options.
+- Added: a stored pause is applied before `IHost.StartAsync` returns, so a job paused in the store is never seen running and a `Resume` issued right after start is kept.
+- Added: an options reload does not publish options older than a schedule edit made meanwhile, so the store and the running job agree on the schedule.
+- Added: starting against an existing database that has other tables but not the store's table creates the table without logging an error for the probe.
+- Added: the dashboard sample can keep edits in SQLite; set `Storage:Sqlite` to a connection string.
+- Changed: `tools/list` no longer includes the CronScheduler tools for a caller who could not call them. With `AuthorizeToolCalls = false` they are listed for everyone.
+- Changed: the dashboard schedule confirmation says the change lasts until restart unless a persistent options store is configured; the MCP `pause_job` and `update_job_schedule` descriptions say when changes are saved.
+- Changed: the `docker-compose` demo publishes its ports on `127.0.0.1` only and no longer starts an unused SQL Server.
+- Fixed: the health check's per-check options copy every property of the unnamed options.
+- Fixed: the dashboard builds links correctly on a path that starts with `//`, shows `<1 ms` for sub-millisecond runs, shows the short job type name, wraps time zone names after `/`, shows `-` instead of the old next run time for a paused job, and no longer repeats the 401 message in the schedule preview.
+- Fixed: a cancellation during MCP tool authorization is not logged as an error.
+- Fixed: the `CronSchedulerApp` sample logs a failed demo user, admin or role seed.
+- Fixed: the dashboard sample's demo sign-in also refuses requests with an `X-Real-IP` header.
+- Fixed: the agent skill check reads interpolation holes with `:`, more code fence languages and `Type.Member` references.
+- Maintenance: more tests for the MCP guard, the authorization of the dashboard and MCP endpoints and the scheduler wake-up; pull request CI runs the dashboard JavaScript tests; the coverage gate includes the two storage packages.
+
 Version 5.1.1
 
 - Fixed: `AddJob<TJob, SchedulerOptions>` registers and runs the job; it crashed with a stack overflow.
-- Fixed: `AddHealthChecks().AddCronScheduler(configure:)` applies to that check only, starting from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, instead of changing every check.
+- Fixed: `AddHealthChecks().AddCronScheduler(configure:)` applies to that check only, starting from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, instead of changing every check. A check named with the empty default name shares the unnamed options.
 - Fixed: a run cancelled by shutdown is logged at Information and is no longer sent to the unobserved-exception handler.
 - Fixed: `JobSnapshot.JobType` of a job registered by interface or abstract type with a factory is the runtime type after the first run.
 - Fixed: a live schedule edit no longer races with a reload or removal of the job, and an edit with no future occurrence returns a clear error.

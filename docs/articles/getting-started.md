@@ -68,5 +68,6 @@ The host does not start if a job is invalid. See [Jobs and options](jobs-and-opt
 
 - [Dashboard](dashboard.md): the `CronScheduler.Dashboard` package, a web page to view and control jobs.
 - [MCP endpoint](mcp.md): the `CronScheduler.Mcp` package, tools for AI agents.
+- [Storage](storage.md): the `CronScheduler.Storage.Sqlite` and `CronScheduler.Storage.EntityFrameworkCore` packages, to save schedule edits and pause state.
 
 `CronScheduler.Extensions` itself includes [monitoring](monitoring.md) and an [AI agent skill](ai-agent-skill.md).

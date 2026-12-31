@@ -9,6 +9,7 @@ using CronScheduler.Extensions.Diagnostics;
 using CronScheduler.Extensions.Scheduler;
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Primitives;
 
 namespace CronScheduler.Extensions.Internal;
 
@@ -61,6 +62,14 @@ internal class SchedulerHostedService : BackgroundService
         return _pausedSkips.ContainsKey(jobName);
     }
 
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        // ExecuteAsync may begin after the start returns; a stored pause must be visible before that.
+        _control?.ApplyStoredState();
+
+        return base.StartAsync(cancellationToken);
+    }
+
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         // cancels manual runs, as base.StopAsync does for scheduled ones.
@@ -81,10 +90,16 @@ internal class SchedulerHostedService : BackgroundService
     {
         var registration = _registrations as SchedulerRegistration;
 
+        // subscribed before the flags are read, so a change in between is not lost.
+        using var subscription = SubscribeToStore();
+        _control?.ApplyStoredState();
+
         while (!stoppingToken.IsCancellationRequested)
         {
             // taken before the jobs are read, so a change made during the pass is not lost.
             var woken = registration?.GetWakeToken() ?? CancellationToken.None;
+
+            _control?.RetryPendingSaves();
 
             ExecuteOnce(stoppingToken);
 
@@ -102,6 +117,22 @@ internal class SchedulerHostedService : BackgroundService
                 await Task.Yield();
             }
         }
+    }
+
+    private IDisposable? SubscribeToStore()
+    {
+        var store = _control?.Store;
+
+        if (store == null)
+        {
+            return null;
+        }
+
+        return ChangeToken.OnChange(
+            () => new GuardedChangeToken(
+                store.GetChangeToken(),
+                ex => _control!.LogStoreChangeFailed(ex)),
+            () => _control!.OnStoreChanged());
     }
 
     private bool IsPaused(string jobName)
@@ -122,6 +153,11 @@ internal class SchedulerHostedService : BackgroundService
     {
         var now = _timeProvider.GetUtcNow();
         var sleep = limit;
+
+        if (_control?.GetRetryDelay(now) is { } retry && retry < sleep)
+        {
+            sleep = retry;
+        }
 
         foreach (var job in _registrations.Jobs)
         {

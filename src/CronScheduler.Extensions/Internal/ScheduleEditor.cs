@@ -4,6 +4,7 @@ using Cronos;
 
 using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Extensions.Scheduler;
+using CronScheduler.Extensions.Storage;
 
 using Microsoft.Extensions.Logging;
 
@@ -21,8 +22,20 @@ internal sealed class ScheduleEditor : IScheduleEditor
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ScheduleEditor> _logger;
 
-    public ScheduleEditor(ISchedulerRegistration registrations, TimeProvider timeProvider, ILogger<ScheduleEditor> logger)
+    private const string SaveFailed = "The schedule could not be saved to the options store. See the application log.";
+
+    private readonly SchedulerControl? _control;
+    private readonly SchedulerOptionsStoreState? _store;
+
+    public ScheduleEditor(
+        ISchedulerRegistration registrations,
+        TimeProvider timeProvider,
+        ILogger<ScheduleEditor> logger,
+        SchedulerControl? control = null,
+        SchedulerOptionsStoreState? store = null)
     {
+        _control = control;
+        _store = store;
         _registrations = registrations;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -34,6 +47,11 @@ internal sealed class ScheduleEditor : IScheduleEditor
     /// Test seam: runs after the input was read and before the edit enters the publish gate.
     /// </summary>
     internal Action? Rescheduling { get; set; }
+
+    /// <summary>
+    /// Test seam: runs after the edit is published and before the other columns of the saved row are applied.
+    /// </summary>
+    internal Action? Merging { get; set; }
 
     /// <summary>
     /// Validates a schedule. An expression with jitter (<c>H</c>) is parsed with seed <c>0</c>: the real times
@@ -106,6 +124,43 @@ internal sealed class ScheduleEditor : IScheduleEditor
 
         Rescheduling?.Invoke();
 
+        StoredJobOptions? saved = null;
+        SchedulerControl.WriteRecord? record = null;
+        var saveFailed = false;
+
+        // runs under the publish gate, so the store and the published schedule change in the same order.
+        Func<JobDefinition, bool>? save = _store == null ? null : definition =>
+        {
+            try
+            {
+                var versionBeforeSave = _control?.GetAppliedScheduleVersion(jobName);
+
+                saved = _store.Store.SaveSchedule(new StoredJobOptions
+                {
+                    JobName = jobName,
+                    CronSchedule = definition.CronSchedule,
+                    CronTimeZone = definition.CronTimeZone,
+                    CronJitterSeed = definition.CronJitterSeed,
+                    RunImmediately = definition.RunImmediately,
+                    OverlapPolicy = definition.OverlapPolicy,
+                    UseScopePerRun = definition.UseScopePerRun,
+                    IsPaused = _control?.IsPaused(jobName) == true
+                });
+
+                // here, so concurrent edits are recorded in the order in which they are published.
+                record = _control?.RecordWrite(jobName, saved, wroteSchedule: true, versionBeforeSave);
+
+                return true;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger.ScheduleSaveFailed(jobName, ex);
+                saveFailed = true;
+
+                return false;
+            }
+        };
+
         var applied = registration.TryReschedule(
             jobName,
             cronSchedule,
@@ -126,10 +181,16 @@ internal sealed class ScheduleEditor : IScheduleEditor
                     return null;
                 }
             },
+            save,
             out var change);
 
         if (!applied)
         {
+            if (saveFailed)
+            {
+                return Fail(SaveFailed);
+            }
+
             if (change.NoFutureOccurrence)
             {
                 return NoFutureOccurrence(cronSchedule);
@@ -137,6 +198,13 @@ internal sealed class ScheduleEditor : IScheduleEditor
 
             // the job may have been removed since the first check.
             return change.Known && result?.Succeeded == false ? result : Unknown(jobName);
+        }
+
+        Merging?.Invoke();
+
+        if (record != null)
+        {
+            _control!.ApplyWrite(jobName, saved!, wroteSchedule: true, record);
         }
 
         RaiseScheduleChanged(new ScheduleChangedEventArgs

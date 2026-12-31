@@ -2,6 +2,42 @@
 
 This document provide with direction for migration between different version of the library.
 
+## Migration from 5.1.1 → 5.2.0
+
+There is no breaking change. Without a store, the scheduler behaves as in 5.1.1.
+
+### Opt in to a store
+
+```bash
+dotnet add package CronScheduler.Storage.Sqlite
+```
+
+```csharp
+builder.Services.AddScheduler(b =>
+{
+    b.AddJob<ReportJob, ReportJobOptions>();
+    b.UseSqliteStore("Data Source=cronscheduler.db");
+});
+```
+
+For another database use `UseEntityFrameworkCoreStore` from `CronScheduler.Storage.EntityFrameworkCore`. For your own backend implement `ISchedulerOptionsStore`. See the [README](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state).
+
+### The stored row wins over appsettings
+
+Configuration only seeds a missing row. After that, a change in `appsettings.json` does not override the row. To change a schedule with a store, do one of these:
+
+- Use the dashboard, MCP or `IScheduleEditor`.
+- Edit the row and increment its `Version`. Running instances ignore an edit that leaves `Version` unchanged; it is read at their next restart, or after a later write raises `Version`.
+- Delete the row and restart all instances. A running instance that finds its row missing logs a Warning and keeps its last options and pause state; the row is seeded from configuration only at the next startup. An edit or pause made before the restart inserts the row again, and an instance that is still running may ignore the new row or apply it.
+
+### Edits and pause state are saved
+
+With a store, schedule edits and pause state survive restarts and are shared between instances. Before, they were kept in memory. An instance picks up changes made by another at the next poll (30 seconds by default).
+
+### `tools/list` hides the tools from unauthorized callers
+
+On your own `MapMcp` endpoint, `tools/list` no longer includes the CronScheduler tools for a caller who could not call them. With `AuthorizeToolCalls = false` they are listed for everyone.
+
 ## Migration from 5.1.0 → 5.1.1
 
 ### MCP tools authorize every call
@@ -22,7 +58,7 @@ A custom stateful `MapMcp` with `PerSessionExecutionContext = true` refuses auth
 
 ### Health check `configure` applies to one check
 
-`AddHealthChecks().AddCronScheduler(configure:)` now configures only that check. Its options are named after the check: they start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` is applied. Before, `configure` changed the unnamed options shared by every check. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values.
+`AddHealthChecks().AddCronScheduler(configure:)` now configures only that check. Its options are named after the check: they start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` is applied. Before, `configure` changed the unnamed options shared by every check. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values. A check named with the empty default name shares the unnamed options.
 
 ## Migration from 5.0 → 5.1
 
@@ -64,7 +100,7 @@ Both packages target `net10.0` only and need authentication that your app alread
 
 ### Live schedule edits are not persisted
 
-A schedule changed through `IScheduleEditor`, the dashboard or MCP is kept in memory, for one process instance. A restart loses it, and an options reload of the job replaces it. Subscribe to `ScheduleChanged` to persist it yourself.
+A schedule changed through `IScheduleEditor`, the dashboard or MCP is kept in memory, for one process instance. A restart loses it, and an options reload of the job replaces it, unless an options store is configured (5.2). Without a store, subscribe to `ScheduleChanged` to persist it yourself.
 
 ## Migration from 4.x → 5.0
 

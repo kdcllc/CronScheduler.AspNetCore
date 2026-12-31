@@ -87,12 +87,12 @@ public class Rescheduler
 ```
 
 - An omitted zone means different things. `UpdateSchedule` keeps the job's current zone. `Validate` uses the server's local time zone.
-- Edits are kept in memory only and are lost on restart. An options reload of a job replaces the edit of that job.
-- Subscribe to the `ScheduleChanged` event if your app wants to persist an edit.
+- Without an [options store](storage.md), edits are kept in memory only and are lost on restart, and an options reload of a job replaces the edit of that job. With a store, edits are saved.
+- To persist edits, register an [options store](storage.md), or subscribe to the `ScheduleChanged` event and persist them in your app.
 
 ## State is per process instance
 
-Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart.
+Manual triggers, run history and startup job results are held in memory. So are pause state and live schedule edits by default: they are not shared across replicas and are lost on restart. With an [options store](storage.md), edits and pause state are saved, survive restarts and reach other instances at the next poll.
 
 ## Health check
 
@@ -104,7 +104,7 @@ builder.Services.AddHealthChecks().AddCronScheduler();
 app.MapHealthChecks("/health");
 ```
 
-`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds.
+`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds. A check named with the empty default name shares the unnamed options, so its `configure` changes every check that reads them.
 
 | `CronSchedulerHealthCheckOptions` | Default | Meaning |
 | --- | --- | --- |

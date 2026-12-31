@@ -35,9 +35,19 @@ The `http` launch profile listens on port 5080 in the Development environment.
 dotnet run --project src/CronSchedulerDashboardSample -- --Demo:FailStartupJob=true
 ```
 
+## Keep edits in SQLite
+
+By default schedule edits and pause state are kept in memory and are lost on restart. To save them in a SQLite database, set `Storage:Sqlite` to a connection string:
+
+```bash
+dotnet run --project src/CronSchedulerDashboardSample -- --Storage:Sqlite "Data Source=cronscheduler-sample.db"
+```
+
+Edits and pause state then survive a restart. The first start seeds a row for each job from `SchedulerJobs`; after that the stored row wins over `appsettings.json`. `*.db` files are git-ignored.
+
 ## Demo authentication
 
-`DemoAuthenticationHandler` signs in `demo-admin` with the `CronAdmin` role without any credentials, and only when the environment is Development, the connection comes from loopback **and** the request has no `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded` or `X-Original-For` header. Anywhere else the dashboard and the MCP endpoint answer `401`.
+`DemoAuthenticationHandler` signs in `demo-admin` with the `CronAdmin` role without any credentials, and only when the environment is Development, the connection comes from loopback **and** the request has no `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded`, `X-Original-For` or `X-Real-IP` header. Anywhere else the dashboard and the MCP endpoint answer `401`.
 
 Do not copy it into a real application: use your own authentication scheme and policy. A reverse proxy on the same machine makes every request look like loopback; the header check refuses proxies that add those headers, not ones that forward none.
 

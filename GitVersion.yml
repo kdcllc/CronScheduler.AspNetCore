@@ -1,6 +1,6 @@
 workflow: GitHubFlow/v1
 mode: ContinuousDeployment
-next-version: 5.1.1
+next-version: 5.2.0
 branches:
   master:
     mode: ManualDeployment

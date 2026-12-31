@@ -186,6 +186,14 @@ To inspect a registered job's schedule without changing it, use `schedulerRegist
     docker run --rm -d -p 4443:443/tcp -p 8080:80/tcp cronscheduler:latest
     ```
 
+#### Docker Compose
+
+`docker compose up --build` is for local development only:
+
+- The application runs in the Development environment and uses SQLite inside the container; there is no separate database server.
+- The demo admin exists only in Development, so this setup has it.
+- The ports listen on 127.0.0.1 only: <http://127.0.0.1:57989> and <https://127.0.0.1:44369>.
+
 #### Run `dotnet`
 
 1. **Build and Run**: Build and run your application using the following commands. The scheduled jobs will be executed based on their configured schedules.

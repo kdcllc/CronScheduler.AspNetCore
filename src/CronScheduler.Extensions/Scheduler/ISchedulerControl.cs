@@ -6,6 +6,13 @@ namespace CronScheduler.Extensions.Scheduler;
 /// <summary>
 /// Controls registered jobs at runtime.
 /// </summary>
+/// <remarks>
+/// Pause state and schedule edits are kept in memory unless an options store is registered with
+/// <c>UseOptionsStore</c> (or <c>UseSqliteStore</c> / <c>UseEntityFrameworkCoreStore</c>), which saves them.
+/// A pause or resume that cannot be saved still applies and is saved later.
+/// <see cref="Monitoring.IScheduleEditor.UpdateSchedule"/> instead fails with
+/// <c>The schedule could not be saved to the options store. See the application log.</c>
+/// </remarks>
 public interface ISchedulerControl
 {
     /// <summary>

@@ -16,4 +16,4 @@
 | Dashboard or MCP returns 401 or a login redirect | The caller is not authenticated |
 | Endpoints return 500 | Explicit `UseRouting()` without `app.UseAuthorization()` after it. Do not set `SuppressCheckForUnhandledSecurityMetadata` |
 | Dashboard POST or PUT returns 400 | Missing header `X-CronScheduler-Dashboard: 1` |
-| A schedule edit disappeared | Edits are in memory: restart, options reload, or another instance answered |
+| A schedule edit disappeared | Without an [options store](storage.md) edits are in memory: restart, options reload, or another instance answered. With a store, another instance sees an edit at the next poll |

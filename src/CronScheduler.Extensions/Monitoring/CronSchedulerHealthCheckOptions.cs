@@ -24,4 +24,13 @@ public sealed class CronSchedulerHealthCheckOptions
     /// Gets or sets a value indicating whether a failed startup job reports a degraded state. Default value is true.
     /// </summary>
     public bool FailedStartupJobIsDegraded { get; set; } = true;
+
+    // every property must be copied: a named check starts from the unnamed options.
+    internal void CopyTo(CronSchedulerHealthCheckOptions target)
+    {
+        target.DegradedFailureThreshold = DegradedFailureThreshold;
+        target.UnhealthyFailureThreshold = UnhealthyFailureThreshold;
+        target.IgnorePausedJobs = IgnorePausedJobs;
+        target.FailedStartupJobIsDegraded = FailedStartupJobIsDegraded;
+    }
 }

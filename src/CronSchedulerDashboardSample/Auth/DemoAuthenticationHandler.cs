@@ -23,7 +23,7 @@ public sealed class DemoAuthenticationHandler : AuthenticationHandler<Authentica
     public const string AdminRole = "CronAdmin";
 
     // a proxy makes remote callers look like loopback; X-Original-For is what forwarded-headers middleware leaves behind.
-    private static readonly string[] ForwardingHeaders = ["X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Original-For"];
+    private static readonly string[] ForwardingHeaders = ["X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Original-For", "X-Real-IP"];
 
     private readonly IHostEnvironment _environment;
 
