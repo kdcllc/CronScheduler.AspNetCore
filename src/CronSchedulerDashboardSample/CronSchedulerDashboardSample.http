@@ -37,7 +37,7 @@ Content-Type: application/json
 
 { "cronSchedule": "*/15 * * * * *", "cronTimeZone": "UTC", "count": 5 }
 
-### Change a schedule (in memory, reset on restart)
+### Change a schedule (kept across restarts only when Storage:Sqlite is set)
 PUT {{host}}/cron/api/jobs/HeartbeatJob/schedule
 X-CronScheduler-Dashboard: 1
 Content-Type: application/json

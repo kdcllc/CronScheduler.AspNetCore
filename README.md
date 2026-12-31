@@ -27,6 +27,7 @@
 
 - [Installation](https://github.com/kdcllc/CronScheduler.AspNetCore#installation)
 - [Quick start](https://github.com/kdcllc/CronScheduler.AspNetCore#quick-start)
+- [Saving schedules and pause state](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state)
 - [Monitoring and health checks](https://github.com/kdcllc/CronScheduler.AspNetCore#monitoring-and-health-checks)
 - [Jobs dashboard](https://github.com/kdcllc/CronScheduler.AspNetCore#jobs-dashboard)
 - [MCP server for AI agents](https://github.com/kdcllc/CronScheduler.AspNetCore#mcp-server-for-ai-agents)
@@ -83,6 +84,8 @@ If you like or are using this project to learn or start your solution, please gi
 | [CronScheduler.AspNetCore](https://www.nuget.org/packages/CronScheduler.AspNetCore) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.AspNetCore.svg)](https://www.nuget.org/packages/CronScheduler.AspNetCore) | Legacy `IWebHost` extension | `net10.0`, `netstandard2.0` |
 | [CronScheduler.Dashboard](https://www.nuget.org/packages/CronScheduler.Dashboard) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Dashboard.svg)](https://www.nuget.org/packages/CronScheduler.Dashboard) | [Web dashboard and JSON API](https://github.com/kdcllc/CronScheduler.AspNetCore#jobs-dashboard) | `net10.0` |
 | [CronScheduler.Mcp](https://www.nuget.org/packages/CronScheduler.Mcp) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Mcp.svg)](https://www.nuget.org/packages/CronScheduler.Mcp) | [MCP endpoint for AI agents](https://github.com/kdcllc/CronScheduler.AspNetCore#mcp-server-for-ai-agents) | `net10.0` |
+| [CronScheduler.Storage.EntityFrameworkCore](https://www.nuget.org/packages/CronScheduler.Storage.EntityFrameworkCore) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Storage.EntityFrameworkCore.svg)](https://www.nuget.org/packages/CronScheduler.Storage.EntityFrameworkCore) | [Options store on any EF Core provider](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state) | `net10.0` |
+| [CronScheduler.Storage.Sqlite](https://www.nuget.org/packages/CronScheduler.Storage.Sqlite) | [![NuGet](https://img.shields.io/nuget/v/CronScheduler.Storage.Sqlite.svg)](https://www.nuget.org/packages/CronScheduler.Storage.Sqlite) | [SQLite options store](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state) | `net10.0` |
 
 - Install package for any .NET Generic Host (`IHost`) app, including ASP.NET Core `WebApplication` on .NET 10, with .NET CLI. `app.RunStartupJobsAsync()` comes from this package. Targets: `net10.0` and `netstandard2.0`.
 
@@ -198,7 +201,7 @@ The calculation uses the job's configured time zone and does not change schedule
 }
 ```
 
-A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). A reload that cannot be applied keeps the previous schedule and logs an error: an empty or invalid expression, an unknown `CronTimeZone`, or a configuration value that cannot be bound, such as an unknown `OverlapPolicy`. Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
+A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). A reload that cannot be applied keeps the previous schedule and logs an error: an empty or invalid expression, an unknown `CronTimeZone`, or a configuration value that cannot be bound, such as an unknown `OverlapPolicy`. Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh. With an options store, a stored row wins over configuration for these settings.
 
 ## Scope per run and run context
 
@@ -251,7 +254,56 @@ public class JobAdmin
 }
 ```
 
-A manual run also works while a job is paused. Paused state is kept in memory only. Missed occurrences are not replayed on resume.
+A manual run also works while a job is paused. Paused state is kept in memory unless an [options store](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state) is configured. Missed occurrences are not replayed on resume.
+
+## Saving schedules and pause state
+
+An options store saves, per job: the scheduler options (`CronSchedule`, `CronTimeZone`, `CronJitterSeed`, `RunImmediately`, `OverlapPolicy`, `UseScopePerRun`), schedule edits and pause state. It does not save run history, or the extra properties of your options class.
+
+**Default.** Options come from configuration. Edits and pause state are kept in memory. `appsettings.json` is never rewritten.
+
+**SQLite** (`CronScheduler.Storage.Sqlite`):
+
+```csharp
+builder.Services.AddScheduler(b =>
+{
+    b.AddJob<ReportJob, ReportJobOptions>();
+    b.UseSqliteStore("Data Source=cronscheduler.db");
+});
+```
+
+**Any EF Core provider** (`CronScheduler.Storage.EntityFrameworkCore`):
+
+```csharp
+builder.Services.AddScheduler(b =>
+{
+    b.AddJob<ReportJob, ReportJobOptions>();
+    b.UseEntityFrameworkCoreStore(
+        db => db.UseSqlServer(connectionString),
+        o => o.PollInterval = TimeSpan.FromSeconds(10));
+});
+```
+
+- **Seeding.** When a job has no row, the valid options from configuration are saved. After that the stored row wins over `appsettings.json`.
+- **Resume.** A job with `RunImmediately = true` that is paused before its immediate run has started, for example because it was stored as paused when the app restarted, runs at once when you resume it.
+- **Polling.** Changes made by another instance or by hand are read every `PollInterval` (default 30 seconds, at least 1 second). `Timeout.InfiniteTimeSpan` turns polling off.
+- **Schema.** The store's own context creates the database and table when they are missing (`EnsureCreated`, default `true`; set `false` to opt out). If your app uses migrations, map the table into your context with `modelBuilder.ApplyCronSchedulerStore()` and register it with `b.UseEntityFrameworkCoreStore<AppDbContext>()`. The store never creates tables for your context.
+
+What happens on failure:
+
+- A schedule edit that cannot be saved fails with "The schedule could not be saved to the options store. See the application log." The job keeps its schedule.
+- A pause or resume that cannot be saved still applies in memory and is logged. It wins over the stored value and is retried on every store change and at least every 30 seconds until saved.
+- An invalid row (bad cron expression or unknown time zone) is logged and left untouched. The job keeps its last valid options.
+
+Also:
+
+- A schedule edit writes only the schedule and time zone, a pause or resume only the paused flag.
+- A manual database edit must increment `Version`, otherwise running instances ignore it until they restart or a later write raises `Version`.
+- To reseed a job, delete its row and then restart **all** instances. An edit or pause before the restart inserts the row again, and an instance that is still running may ignore that row or apply it.
+
+**Custom store.** Implement `ISchedulerOptionsStore` (namespace `CronScheduler.Extensions.Storage`) and register it with `b.UseOptionsStore<MyStore>()` or `b.UseOptionsStore(sp => new MyStore())`.
+
+More in the [documentation](https://kdcllc.github.io/CronScheduler.AspNetCore/articles/storage.html).
 
 ## Startup validation
 
@@ -352,7 +404,7 @@ Exception details can hold sensitive data such as file paths, and the dashboard 
 
 > **Production:** set `SchedulerMonitorOptions.CaptureExceptionDetails = false` to keep stack traces out of the dashboard and the MCP tools.
 
-**State is per process instance.** Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart. An options reload of a job also replaces a live edit of its schedule.
+**State is per process instance.** Manual triggers, run history and startup job results are held in memory. So are pause state and live schedule edits by default: they are not shared across replicas, are lost on restart, and an options reload of a job replaces a live edit of its schedule. With an [options store](https://github.com/kdcllc/CronScheduler.AspNetCore#saving-schedules-and-pause-state), edits and pause state are shared and survive restarts.
 
 The health check reports jobs that fail repeatedly and failed startup jobs. It requires `AddScheduler`.
 
@@ -362,7 +414,7 @@ builder.Services.AddHealthChecks().AddCronScheduler();
 app.MapHealthChecks("/health");
 ```
 
-`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only: its options are named after the check, start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` runs. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values.
+`AddCronScheduler` takes `name` (default `cronscheduler`), `tags` and `configure`. `configure` applies to that check only: its options are named after the check, start from the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, and then `configure` runs. A `Configure<CronSchedulerHealthCheckOptions>(name, ...)` registered before `AddCronScheduler` is overwritten by the unnamed values. A check named with the empty default name shares the unnamed options.
 
 | `CronSchedulerHealthCheckOptions` | Default | Meaning |
 |---|---|---|
@@ -495,7 +547,7 @@ builder.Services.AddMcpServer()
     .WithCronSchedulerTools(o => o.AuthorizeToolCalls = false);
 ```
 
-- `tools/list` is not guarded: a caller who reaches your endpoint sees the tool names and descriptions, but no job data.
+- With `AuthorizeToolCalls` on (the default), the `tools/list` result of an unauthorized caller does not include the CronScheduler tools.
 - On your own stateful `MapMcp` with `PerSessionExecutionContext = true`, tool calls are refused even for authorized callers.
 - With the legacy SSE transport, the guard sees the context of the SSE `GET` request, not of the `POST` that carries the call.
 
@@ -594,7 +646,7 @@ the MCP endpoint or health checks, read the skill in the NuGet cache:
 - A job's `Name` must equal the name it is registered with (by default the class name).
 - Each job reads `SchedulerJobs:{jobName}` from configuration and needs a `CronSchedule`.
 - Always chain `RequireAuthorization` on the dashboard and MCP endpoints.
-- Run history, pause state and live schedule edits are per process instance.
+- Run history is per process instance, and so are pause state and live schedule edits unless an options store is configured.
 ```
 
 ## Demo Applications
@@ -819,7 +871,7 @@ dotnet test --project test/CronScheduler.UnitTest/CronScheduler.UnitTest.csproj 
 python3 build/coverage-check.py "TestResults/coverage.cobertura.xml"
 ```
 
-Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`, `CronScheduler.Dashboard`, `CronScheduler.Mcp`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% or one of them has no lines in the report, and writes the coverage summary to the job page. Pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally. Pull request CI also runs `python3 build/check-skill.py`, which checks that the identifiers named in the agent skill exist.
+Pull request CI fails when line coverage of the library assemblies (`CronScheduler.Extensions`, `CronScheduler.Dashboard`, `CronScheduler.Mcp`, `CronScheduler.Storage.EntityFrameworkCore`, `CronScheduler.Storage.Sqlite`; `CronScheduler.AspNetCore` has no code on `net10.0`) drops below 80% or one of them has no lines in the report, and writes the coverage summary to the job page. Pass `--min` to [`build/coverage-check.py`](https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/build/coverage-check.py) to override the threshold locally. Pull request CI also runs `python3 build/check-skill.py`, which checks that the identifiers named in the agent skill exist.
 
 ## Contributing
 

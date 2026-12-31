@@ -22,6 +22,9 @@ if (builder.Configuration.GetValue<bool>("Demo:FailStartupJob"))
 // counts FlakyJob runs across the job instances that each run creates.
 builder.Services.AddSingleton<FlakyJobState>();
 
+// empty by default: schedule edits and pause state are then kept in memory only.
+var sqliteStore = builder.Configuration["Storage:Sqlite"];
+
 // every job reads its schedule from SchedulerJobs:{job name} in appsettings.json.
 builder.Services.AddScheduler(scheduler =>
 {
@@ -29,6 +32,11 @@ builder.Services.AddScheduler(scheduler =>
     scheduler.AddJob<ReportJob, DemoJobOptions>();
     scheduler.AddJob<FlakyJob, DemoJobOptions>();
     scheduler.AddJob<CleanupJob, DemoJobOptions>();
+
+    if (!string.IsNullOrWhiteSpace(sqliteStore))
+    {
+        scheduler.UseSqliteStore(sqliteStore);
+    }
 });
 
 builder.Services

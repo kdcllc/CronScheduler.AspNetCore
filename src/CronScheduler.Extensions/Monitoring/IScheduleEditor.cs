@@ -6,7 +6,9 @@ namespace CronScheduler.Extensions.Monitoring;
 /// Validates and changes job schedules at runtime.
 /// </summary>
 /// <remarks>
-/// Edits are kept in memory only and are lost on restart. An options reload of a job replaces the edit of that job.
+/// Edits are kept in memory, and are lost on restart, unless an options store is registered with
+/// <c>UseOptionsStore</c> (or <c>UseSqliteStore</c> / <c>UseEntityFrameworkCoreStore</c>), which saves them.
+/// Without such a store an options reload of a job replaces the edit of that job.
 /// For <see cref="Validate"/>, a <see langword="null"/> or empty time zone means the local time zone, as in
 /// <see cref="Scheduler.SchedulerOptions.CronTimeZone"/>. For <see cref="UpdateSchedule"/>, a
 /// <see langword="null"/>, empty or white-space time zone means keep the job's current time zone.
@@ -33,9 +35,13 @@ public interface IScheduleEditor
     ScheduleUpdateResult Validate(string cronSchedule, string? cronTimeZone, int previewCount = 5);
 
     /// <summary>
-    /// Changes the schedule of a job in memory.
+    /// Changes the schedule of a job.
     /// </summary>
     /// <remarks>
+    /// The change is kept in memory unless an options store is registered with <c>UseOptionsStore</c>
+    /// (or <c>UseSqliteStore</c> / <c>UseEntityFrameworkCoreStore</c>), which saves it. When the save fails, nothing
+    /// is changed and the <see cref="ScheduleUpdateResult.Error"/> is
+    /// <c>The schedule could not be saved to the options store. See the application log.</c>
     /// An expression with jitter (<c>H</c>) is rejected for a job that has no
     /// <see cref="Scheduler.SchedulerOptions.CronJitterSeed"/>, although <see cref="Validate"/> accepts it.
     /// This method never throws for bad input; it returns a result with

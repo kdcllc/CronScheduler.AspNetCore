@@ -26,6 +26,7 @@ public sealed class CronSchedulerMcpOptions
     /// <summary>
     /// Gets or sets a value indicating whether every tool call is authorized against the policy of the current
     /// endpoint, or the fallback policy. A call without an HTTP request, as with the stdio transport, is refused.
+    /// A caller that would be refused does not see the CronScheduler tools in <c>tools/list</c> either.
     /// Set it to <see langword="false"/> only when the application authorizes the callers itself.
     /// The default is <see langword="true"/>.
     /// </summary>

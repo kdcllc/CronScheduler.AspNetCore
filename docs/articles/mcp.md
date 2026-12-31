@@ -38,7 +38,7 @@ builder.Services.AddMcpServer()
     .WithCronSchedulerTools(o => o.AuthorizeToolCalls = false);
 ```
 
-- `tools/list` is not guarded: a caller who reaches your endpoint sees the tool names and descriptions, but no job data.
+- With `AuthorizeToolCalls` on (the default), the `tools/list` result of an unauthorized caller does not include the CronScheduler tools. Tools from other libraries stay listed. On a `MapMcp` with no authorization policy and no fallback policy, the CronScheduler tools are hidden from everyone.
 - On your own stateful `MapMcp` with `PerSessionExecutionContext = true`, tool calls are refused even for authorized callers.
 - With the legacy SSE transport, the guard sees the context of the SSE `GET` request, not of the `POST` that carries the call.
 
@@ -67,7 +67,7 @@ With the defaults the server has 9 tools. `ReadOnly` leaves 6, and `AllowSchedul
 > [!TIP]
 > Before `update_job_schedule`, pass the job's `cronTimeZone` (from `get_job`) to `validate_schedule`. An omitted zone means the server's local time zone when validating, but the job's current time zone when updating.
 
-Edits, pause state and run history are in memory, per process instance. An options reload replaces an edit.
+Run history is in memory, per process instance. So are edits and pause state by default, and an options reload replaces an edit. With an [options store](storage.md), edits and pause state are saved and shared.
 
 ## Connect a client
 

@@ -18,11 +18,16 @@ public static class CronSchedulerHealthChecksBuilderExtensions
     /// Adds the health check of the scheduler. It requires <c>AddScheduler</c>.
     /// </summary>
     /// <param name="builder">The health checks builder.</param>
-    /// <param name="name">The name of the check.</param>
+    /// <param name="name">
+    /// The name of the check. A check named with the empty default name (<see cref="Options.Options.DefaultName"/>)
+    /// shares the unnamed options, so its <paramref name="configure"/> changes the options of every check that reads them.
+    /// </param>
     /// <param name="tags">The tags of the check.</param>
     /// <param name="configure">
     /// Configures the thresholds of this check only. The options are named after the check: they start from the unnamed
     /// <see cref="CronSchedulerHealthCheckOptions"/> configuration, then <paramref name="configure"/> is applied.
+    /// For a check named with the empty default name (<see cref="Options.Options.DefaultName"/>) they are the unnamed
+    /// options, so it changes the options of every check that reads them.
     /// </param>
     /// <returns>The health checks builder.</returns>
     public static IHealthChecksBuilder AddCronScheduler(
@@ -46,10 +51,7 @@ public static class CronSchedulerHealthChecksBuilderExtensions
                 var unnamed = sp.GetRequiredService<IOptionsFactory<CronSchedulerHealthCheckOptions>>()
                     .Create(Options.Options.DefaultName);
 
-                o.DegradedFailureThreshold = unnamed.DegradedFailureThreshold;
-                o.UnhealthyFailureThreshold = unnamed.UnhealthyFailureThreshold;
-                o.IgnorePausedJobs = unnamed.IgnorePausedJobs;
-                o.FailedStartupJobIsDegraded = unnamed.FailedStartupJobIsDegraded;
+                unnamed.CopyTo(o);
             });
         }
 

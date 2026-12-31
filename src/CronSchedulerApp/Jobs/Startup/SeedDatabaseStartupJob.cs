@@ -1,4 +1,6 @@
-﻿using System.Threading;
+﻿using System;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using CronScheduler.Extensions.StartupInitializer;
@@ -63,12 +65,17 @@ namespace CronSchedulerApp.Jobs.Startup
                     EmailConfirmed = true
                 };
 
-                await _userManager.CreateAsync(defaultUser, $"P@ss@word{i}");
+                var result = await _userManager.CreateAsync(defaultUser, $"P@ss@word{i}");
+                LogDemoUserFailure(user, result);
             }
 
             if (!await _roleManager.RoleExistsAsync(AdminRole))
             {
-                await _roleManager.CreateAsync(new IdentityRole(AdminRole));
+                var result = await _roleManager.CreateAsync(new IdentityRole(AdminRole));
+                if (!result.Succeeded)
+                {
+                    throw new InvalidOperationException($"The {AdminRole} role could not be created: {ErrorCodes(result)}.");
+                }
             }
 
             if (_environment.IsDevelopment())
@@ -77,6 +84,33 @@ namespace CronSchedulerApp.Jobs.Startup
             }
 
             _logger.LogInformation("{job} ended.", nameof(SeedDatabaseStartupJob));
+        }
+
+        private static string ErrorCodes(IdentityResult result)
+        {
+            return string.Join(", ", result.Errors.Select(e => e.Code));
+        }
+
+        private void LogDemoUserFailure(string user, IdentityResult result)
+        {
+            if (result.Succeeded)
+            {
+                return;
+            }
+
+            // the normal case on a second start: the user is already there.
+            var errors = result.Errors.ToList();
+            if (errors.Count > 0
+                && errors.TrueForAll(e => e.Code is nameof(IdentityErrorDescriber.DuplicateUserName) or nameof(IdentityErrorDescriber.DuplicateEmail)))
+            {
+                _logger.LogDebug("Demo user {user} already exists.", user);
+                return;
+            }
+
+            _logger.LogWarning(
+                "Demo user {user} was not created: {errors}",
+                user,
+                string.Join("; ", errors.Select(e => $"{e.Code}: {e.Description}")));
         }
 
         private async Task SeedDemoAdminAsync()
@@ -91,14 +125,24 @@ namespace CronSchedulerApp.Jobs.Startup
                     EmailConfirmed = true
                 };
 
-                await _userManager.CreateAsync(admin, DemoAdminPassword);
+                var created = await _userManager.CreateAsync(admin, DemoAdminPassword);
+                if (!created.Succeeded)
+                {
+                    // the rest of the application works; only the dashboard has no demo admin.
+                    _logger.LogError("The demo admin was not created: {errors}", ErrorCodes(created));
+                    return;
+                }
             }
 
             // an account someone else registered under this email has another password and gets no role.
             if (await _userManager.CheckPasswordAsync(admin, DemoAdminPassword)
                 && !await _userManager.IsInRoleAsync(admin, AdminRole))
             {
-                await _userManager.AddToRoleAsync(admin, AdminRole);
+                var added = await _userManager.AddToRoleAsync(admin, AdminRole);
+                if (!added.Succeeded)
+                {
+                    _logger.LogError("The demo admin was not added to the {role} role: {errors}", AdminRole, ErrorCodes(added));
+                }
             }
         }
     }

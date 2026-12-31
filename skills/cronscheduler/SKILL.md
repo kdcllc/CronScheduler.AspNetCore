@@ -5,7 +5,7 @@ description: Use the CronScheduler library in .NET apps. Use when adding a cron,
 
 # CronScheduler
 
-In-process cron scheduler for the .NET Generic Host, built on Cronos.
+In-process cron scheduler for the .NET Generic Host, built on Cronos. An optional options store saves schedules, edits and pause state in a database.
 
 ## When to use
 
@@ -15,13 +15,14 @@ In-process cron scheduler for the .NET Generic Host, built on Cronos.
 
 ## When not to use
 
-- Jobs that must survive restarts, or run exactly once across many instances. There is no persistent store and no distributed lock: every instance runs its own schedule, and history, pause state and live schedule edits are per instance.
+- Jobs that must survive restarts, or run exactly once across many instances. There is no distributed lock and history is in memory: every instance runs its own schedule. An [options store](references/storage.md) keeps only options, schedule edits and pause state.
 - Workflows with retries, dependencies or durable queues. Add retries inside the job, or use a durable job system.
 
 ## References
 
 - [jobs-and-options.md](references/jobs-and-options.md): read when registering jobs, choosing options, or using the control, monitor or registration APIs.
 - [cron-expressions.md](references/cron-expressions.md): read when writing or checking a schedule.
+- [storage.md](references/storage.md): read when schedule edits or pause state must survive restarts or be shared by instances.
 - [dashboard.md](references/dashboard.md): read when adding or securing the web dashboard or calling its JSON API.
 - [mcp.md](references/mcp.md): read when exposing jobs to AI agents.
 - [testing.md](references/testing.md): read when writing tests for jobs.
@@ -34,6 +35,8 @@ dotnet add package CronScheduler.Extensions   # scheduler, startup jobs, queue, 
 dotnet add package CronScheduler.AspNetCore   # only for the legacy IWebHost extension on netstandard2.0; no API on net10.0
 dotnet add package CronScheduler.Dashboard    # web dashboard and JSON API (net10.0)
 dotnet add package CronScheduler.Mcp          # MCP endpoint for AI agents (net10.0)
+dotnet add package CronScheduler.Storage.Sqlite               # SQLite options store (net10.0)
+dotnet add package CronScheduler.Storage.EntityFrameworkCore  # options store for any EF Core provider (net10.0)
 ```
 
 ## Quick start
@@ -148,13 +151,13 @@ Items run one at a time, in order, and are lost if the process stops.
 
 ## Control at runtime
 
-`ISchedulerControl`: `TriggerAsync(jobName)`, `Pause`, `Resume`, `IsPaused`. `TriggerAsync` returns `false` for an unknown job, a run dropped by the overlap policy, or a stopping host. A paused job can still be triggered. Missed occurrences are not replayed.
+`ISchedulerControl`: `TriggerAsync(jobName)`, `Pause`, `Resume`, `IsPaused`. `TriggerAsync` returns `false` for an unknown job, a run dropped by the overlap policy, or a stopping host. A paused job can still be triggered. Missed occurrences are not replayed. Pause state is in memory unless an [options store](references/storage.md) is configured.
 
 ## Monitoring and schedule edits
 
 - `ISchedulerMonitor`: `GetJobs`, `GetJob`, `GetRuns` (newest first), `GetNextOccurrences`, `GetStartupJobs`.
 - `IScheduleEditor`: `Validate` (no change), `UpdateSchedule`, event `ScheduleChanged`. Both methods return a `ScheduleUpdateResult` with `Succeeded`, `Error`, `CronTimeZone` and `NextOccurrences`; bad input does not throw.
-- Edits are in memory, for one process instance. A restart or an options reload of the job replaces them.
+- By default edits are in memory, for one process instance; a restart or an options reload of the job replaces them. With an [options store](references/storage.md) they are saved and shared.
 - In a live edit, omit `cronTimeZone` to keep the job's current time zone. For `Validate`, an omitted zone means the server's local time zone.
 - History size and error capture: `SchedulerMonitorOptions` (`HistorySize` 50, `CaptureExceptionDetails` true, `MaxErrorDetailLength` 8192).
 
@@ -245,7 +248,7 @@ public class PingJob : IScheduledJob
 }
 ```
 
-Consecutive failures drive the status: `DegradedFailureThreshold` 1, `UnhealthyFailureThreshold` 3. `IgnorePausedJobs` and `FailedStartupJobIsDegraded` are `true` by default. It requires `AddScheduler`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds.
+Consecutive failures drive the status: `DegradedFailureThreshold` 1, `UnhealthyFailureThreshold` 3. `IgnorePausedJobs` and `FailedStartupJobIsDegraded` are `true` by default. It requires `AddScheduler`. `configure` applies to that check only, on top of the unnamed `Configure<CronSchedulerHealthCheckOptions>` values, so a second check with another `name` can have its own thresholds. A check named with the empty default name shares the unnamed options.
 
 ## Telemetry
 

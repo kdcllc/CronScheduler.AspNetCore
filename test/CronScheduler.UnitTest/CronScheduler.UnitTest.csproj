@@ -29,6 +29,8 @@
     <ProjectReference Include="..\..\src\CronScheduler.Dashboard\CronScheduler.Dashboard.csproj" />
     <ProjectReference Include="..\..\src\CronScheduler.Extensions\CronScheduler.Extensions.csproj" />
     <ProjectReference Include="..\..\src\CronScheduler.Mcp\CronScheduler.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\CronScheduler.Storage.EntityFrameworkCore\CronScheduler.Storage.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\CronScheduler.Storage.Sqlite\CronScheduler.Storage.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>

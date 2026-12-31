@@ -47,5 +47,5 @@ the MCP endpoint or health checks, read the skill in the NuGet cache:
 - A job's `Name` must equal the name it is registered with (by default the class name).
 - Each job reads `SchedulerJobs:{jobName}` from configuration and needs a `CronSchedule`.
 - Always chain `RequireAuthorization` on the dashboard and MCP endpoints.
-- Run history, pause state and live schedule edits are per process instance.
+- Run history is per process instance, and so are pause state and live schedule edits unless an options store is configured.
 ```

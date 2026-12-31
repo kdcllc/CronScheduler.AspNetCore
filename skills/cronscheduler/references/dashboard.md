@@ -29,7 +29,7 @@ Each job route also takes the name in the query, which reaches names such as `.`
 
 Every POST and PUT needs the header `X-CronScheduler-Dashboard: 1`. The PUT also needs `Content-Type: application/json`. An unknown job is 404.
 
-Schedule edits and pause state are in memory, per process instance. Behind a load balancer each request may reach a different instance.
+By default, schedule edits and pause state are in memory, per process instance. With an [options store](storage.md) they are saved, and other instances see them at the next poll. Behind a load balancer each request may reach a different instance.
 
 ## Authorization recipes
 

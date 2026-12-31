@@ -92,4 +92,4 @@ Each job route also has a form that takes the name in the query, which reaches n
 
 An unknown job returns `404`. A `PUT` without `Content-Type: application/json` returns `415`.
 
-A browser does not send a bearer token when it opens the page, so use cookie or ASP.NET Core Identity authentication for the UI. State is per process instance; behind a load balancer each request may reach a different instance. See [Monitoring and health checks](monitoring.md).
+A browser does not send a bearer token when it opens the page, so use cookie or ASP.NET Core Identity authentication for the UI. By default, state is per process instance; behind a load balancer each request may reach a different instance. With an [options store](storage.md), schedule edits and pause state are shared, and other instances see them at the next poll; run history stays per instance. See [Monitoring and health checks](monitoring.md).

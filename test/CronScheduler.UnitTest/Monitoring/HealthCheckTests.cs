@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -104,6 +105,38 @@ public class HealthCheckTests
         var shared = h.Services.GetRequiredService<IOptions<CronSchedulerHealthCheckOptions>>().Value;
         Assert.Equal(5, shared.DegradedFailureThreshold);
         Assert.True(shared.IgnorePausedJobs);
+    }
+
+    [Fact]
+    public async Task A_Named_Check_Copies_Every_Property_Of_The_Unnamed_Options()
+    {
+        var properties = typeof(CronSchedulerHealthCheckOptions).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var defaults = new CronSchedulerHealthCheckOptions();
+
+        object NonDefault(PropertyInfo property) => property.GetValue(defaults) switch
+        {
+            bool value => !value,
+            int value => value + 10,
+            _ => throw new NotSupportedException($"add a non-default value for {property.Name}")
+        };
+
+        await using var h = SchedulerHarness.Create(s =>
+        {
+            s.AddScheduler();
+            s.Configure<CronSchedulerHealthCheckOptions>(o =>
+            {
+                foreach (var property in properties)
+                {
+                    property.SetValue(o, NonDefault(property));
+                }
+            });
+            s.AddHealthChecks().AddCronScheduler("named");
+        });
+
+        var named = h.Services.GetRequiredService<IOptionsMonitor<CronSchedulerHealthCheckOptions>>().Get("named");
+
+        Assert.NotEmpty(properties);
+        Assert.All(properties, p => Assert.Equal(NonDefault(p), p.GetValue(named)));
     }
 
     private static async Task<SchedulerHarness> StartAsync(ProbeJob job, Action<CronSchedulerHealthCheckOptions> configure)

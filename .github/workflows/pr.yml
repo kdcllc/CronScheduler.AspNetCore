@@ -18,6 +18,9 @@ jobs:
       - name: Check agent skill identifiers
         run: python3 build/check-skill.py
 
+      - name: Dashboard script tests
+        run: node --test test/dashboard-js/*.test.js
+
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json

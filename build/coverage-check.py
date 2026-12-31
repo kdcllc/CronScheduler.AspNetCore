@@ -28,7 +28,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("files", nargs="+", help="Cobertura files or glob patterns")
     ap.add_argument("--min", type=float, default=80.0, dest="minimum")
-    ap.add_argument("--packages", default="CronScheduler.Extensions,CronScheduler.Dashboard,CronScheduler.Mcp")
+    packages = ("CronScheduler.Extensions,CronScheduler.Dashboard,CronScheduler.Mcp,"
+                "CronScheduler.Storage.EntityFrameworkCore,CronScheduler.Storage.Sqlite")
+    ap.add_argument("--packages", default=packages,
+                    help="packages that must be in the report (default: %s)" % packages.replace(",", ", "))
     ap.add_argument("--summary", default=None)
     args = ap.parse_args()
 

@@ -171,6 +171,55 @@ internal static partial class LoggerExtensions
     public static partial void JobRunCanceled(this ILogger logger, string jobName, string runId);
 
     [LoggerMessage(
+        EventId = 125,
+        EventName = "StoreRowMissing",
+        Level = LogLevel.Warning,
+        Message = "Row for job '{jobName}' is missing from the options store; keeping the last options. It is reseeded at the next startup.")]
+    public static partial void StoreRowMissing(this ILogger logger, string jobName);
+
+    [LoggerMessage(
+        EventId = 126,
+        EventName = "StoredRowInvalid",
+        Level = LogLevel.Warning,
+        Message = "[Job][{jobName}] stored row version {version} is invalid (CRON: {cron}, time zone: {zone}). The last valid options are kept.")]
+    public static partial void StoredRowInvalid(this ILogger logger, string jobName, long version, string? cron, string? zone);
+
+    [LoggerMessage(
+        EventId = 127,
+        EventName = "StoreChangeFailed",
+        Level = LogLevel.Error,
+        Message = "[Job][{jobName}] a change of the options store could not be applied. The previous state is kept.")]
+    public static partial void StoreChangeFailed(this ILogger logger, string jobName, Exception exception);
+
+    [LoggerMessage(
+        EventId = 128,
+        EventName = "ScheduleSaveFailed",
+        Level = LogLevel.Error,
+        Message = "[Job][{jobName}] the schedule could not be saved to the options store. It is not changed.")]
+    public static partial void ScheduleSaveFailed(this ILogger logger, string jobName, Exception exception);
+
+    [LoggerMessage(
+        EventId = 129,
+        EventName = "PauseSaveFailed",
+        Level = LogLevel.Error,
+        Message = "[Job][{jobName}] the paused state could not be saved to the options store. It is kept in memory and the save is retried.")]
+    public static partial void PauseSaveFailed(this ILogger logger, string jobName, Exception exception);
+
+    [LoggerMessage(
+        EventId = 130,
+        EventName = "PauseSaveRetryFailed",
+        Level = LogLevel.Warning,
+        Message = "[Job][{jobName}] the retry to save the paused state failed.")]
+    public static partial void PauseSaveRetryFailed(this ILogger logger, string jobName, Exception exception);
+
+    [LoggerMessage(
+        EventId = 131,
+        EventName = "ScheduleReloadSuperseded",
+        Level = LogLevel.Warning,
+        Message = "[Job][{jobName}] the schedule changed during every read of the options store. The published schedule is kept until the next store change.")]
+    public static partial void ScheduleReloadSuperseded(this ILogger logger, string jobName);
+
+    [LoggerMessage(
         EventId = 103,
         EventName = "JobTimeZoneFailedParsing",
         Level = LogLevel.Error,

@@ -39,7 +39,7 @@ The task completes when the run is started or queued, not when it ends. The toke
 - `Resume` continues from the next occurrence. Missed occurrences are not replayed.
 - Both return `false` for an unknown job.
 
-The paused state is kept in memory only.
+The paused state is kept in memory only, unless an [options store](storage.md) is configured, which saves it.
 
 ## See also
 

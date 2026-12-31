@@ -26,7 +26,7 @@ The scheduler disposes the job a factory returns. A factory that returns a conta
 | `OverlapPolicy` | `Skip` | `Skip`, `Allow`, `QueueOne` |
 | `UseScopePerRun` | `true` | New scope and job instance per run |
 
-A configuration reload updates the schedule and these settings. A reload that cannot be applied keeps the previous schedule and logs an error. Custom members read through `IOptionsMonitor<T>` are not promised to refresh.
+A configuration reload updates the schedule and these settings. With an [options store](storage.md), the stored row wins over configuration. A reload that cannot be applied keeps the previous schedule and logs an error. Custom members read through `IOptionsMonitor<T>` are not promised to refresh.
 
 ## Startup validation
 

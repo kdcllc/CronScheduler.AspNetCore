@@ -83,7 +83,8 @@
 
   // the name goes in the query: a path segment cannot hold "." or "..".
   const jobPath = (name, action) => 'job' + (action ? '/' + action : '') + '?name=' + encodeURIComponent(name);
-  const link = (hash) => location.pathname + location.search + hash;
+  // a path that starts with "//" would be read as scheme-relative.
+  const link = (hash) => location.pathname.replace(/^\/+/, '/') + location.search + hash;
   const date = (value) => (value ? new Date(value).toLocaleString() : '-');
   const yesNo = (value) => (value ? 'Yes' : 'No');
 
@@ -103,6 +104,7 @@
     if (!parts) { return value || '-'; }
     const [, days, hours, minutes, seconds] = parts;
     const total = (Number(days || 0) * 24 + Number(hours)) * 3600 + Number(minutes) * 60 + Number(seconds);
+    if (Math.round(total * 1000) < 1) { return '<1 ms'; }
     if (Math.round(total * 1000) < 1000) { return Math.round(total * 1000) + ' ms'; }
     if (Math.round(total * 10) < 600) { return Math.round(total * 10) / 10 + ' s'; }
     const whole = Math.round(total);
@@ -113,6 +115,9 @@
 
   // "Some.Namespace.Job" is shown as "Job"; the full name is in the tooltip.
   const shortName = (type) => el('span', { title: type }, type.split('[')[0].split('.').pop());
+
+  // a zone id may break after each "/".
+  const zoneNodes = (zone) => (zone || '').split('/').flatMap((part, i, all) => (i < all.length - 1 ? [part + '/', el('wbr')] : [part]));
 
   const stateOf = (job) => (job.isRunning ? 'running' : job.isPaused ? 'paused' : job.consecutiveFailures > 0 ? 'failing' : 'idle');
   const badge = (text, css) => el('span', { className: 'badge ' + css }, text);
@@ -168,12 +173,13 @@
       const term = search.value.trim().toLowerCase();
       const rows = jobs.filter((j) => j.name.toLowerCase().includes(term) && matches[filter.value](j)).map((job) => row(
         el('a', { href: link('#/jobs/' + encodeURIComponent(job.name)), key: 'job:' + job.name }, job.name),
-        [el('code', null, job.cronSchedule), el('div', { className: 'muted' }, job.cronTimeZone)],
+        [el('code', null, job.cronSchedule), el('div', { className: 'muted' }, ...zoneNodes(job.cronTimeZone))],
         badge(stateOf(job), stateOf(job)),
         job.lastRun
           ? [el('span', { className: job.lastRun.status }, job.lastRun.status), el('div', { className: 'muted', title: date(job.lastRunTime) }, relative(job.lastRunTime))]
           : '-',
-        [relative(job.nextRunTime), el('div', { className: 'muted' }, date(job.nextRunTime))],
+        // a paused job keeps its old next run time, which would read as overdue.
+        job.isPaused ? '-' : [relative(job.nextRunTime), el('div', { className: 'muted' }, date(job.nextRunTime))],
         job.overlapPolicy,
         actions(job) || ''
       ));
@@ -221,7 +227,9 @@
           ? el('ul', null, ...result.nextOccurrences.map((o) => el('li', null, date(o))))
           : el('p', { className: 'error' }, result.error));
       } catch (error) {
-        if (current === sequence) { preview.replaceChildren(el('p', { className: 'error' }, error.message)); }
+        if (current !== sequence) { return; }
+        // the session message already says what happened on a 401.
+        preview.replaceChildren(...(error.status === 401 ? [] : [el('p', { className: 'error' }, error.message)]));
       }
     }
 
@@ -241,7 +249,7 @@
       if (!currentZone) { return; }
       const value = input();
       const zoneName = value.cronTimeZone || currentZone;
-      if (!confirm('Change the schedule of ' + name + ' to "' + value.cronSchedule + '" in time zone ' + zoneName + '? The change lasts until restart.')) { return; }
+      if (!confirm('Change the schedule of ' + name + ' to "' + value.cronSchedule + '" in time zone ' + zoneName + '? The change lasts until restart unless a persistent options store is configured.')) { return; }
       save.disabled = true;
       try {
         await api(jobPath(name, 'schedule'), 'PUT', value);
@@ -301,15 +309,15 @@
           [api(jobPath(name)), api(jobPath(name, 'occurrences') + '&count=5'), api(jobPath(name, 'runs'))]);
         const last = job.lastRun;
         const fields = [
-          ['State', badge(stateOf(job), stateOf(job))], ['Job type', job.jobType], ['Cron schedule', job.cronSchedule],
-          ['Time zone', job.cronTimeZone], ['Overlap policy', job.overlapPolicy], ['Run immediately', yesNo(job.runImmediately)],
+          ['State', badge(stateOf(job), stateOf(job))], ['Job type', shortName(job.jobType)], ['Cron schedule', job.cronSchedule],
+          ['Time zone', zoneNodes(job.cronTimeZone)], ['Overlap policy', job.overlapPolicy], ['Run immediately', yesNo(job.runImmediately)],
           ['Scope per run', yesNo(job.useScopePerRun)], ['Paused', yesNo(job.isPaused)], ['Running', yesNo(job.isRunning)],
           ['Active runs', String(job.activeRunCount)], ['Pending run', yesNo(job.hasPendingRun)], ['Last run time', date(job.lastRunTime)],
-          ['Next run time', date(job.nextRunTime)], ['Last run', last ? last.status + ' (' + last.trigger + ')' : '-'],
+          ['Next run time', job.isPaused ? '-' : date(job.nextRunTime)], ['Last run', last ? last.status + ' (' + last.trigger + ')' : '-'],
           ['Consecutive failures', String(job.consecutiveFailures)], ['Total runs', String(job.totalRuns)],
           ['Total failures', String(job.totalFailures)], ['Schedule overridden', yesNo(job.scheduleOverridden)]
         ];
-        replace(head, el('h2', null, job.name), actions(job), el('dl', null, ...fields.flatMap(([k, v]) => [el('dt', null, k), el('dd', null, v)])));
+        replace(head, el('h2', null, job.name), actions(job), el('dl', null, ...fields.flatMap(([k, v]) => [el('dt', null, k), el('dd', null, ...[].concat(v))])));
         replace(next, el('h2', null, 'Next occurrences'), el('ul', null, ...occurrences.map((o) => el('li', null, date(o) + ' (' + relative(o) + ')'))));
         replace(runs, el('h2', null, 'Recent runs'), table(['Status', 'Trigger', 'Start', 'Duration', 'Error'], history.map(runRow), 'No runs yet.'));
         if (editor) { editor.update(job); }

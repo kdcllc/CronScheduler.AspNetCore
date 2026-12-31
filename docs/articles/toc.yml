@@ -6,6 +6,8 @@
   href: jobs-and-options.md
 - name: Scheduler control
   href: scheduler-control.md
+- name: Saving schedules and pause state
+  href: storage.md
 - name: Monitoring and health checks
   href: monitoring.md
 - name: Dashboard
