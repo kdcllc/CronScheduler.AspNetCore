@@ -1,3 +1,7 @@
+---
+description: "Install CronScheduler, write your first cron job in .NET and configure its schedule."
+---
+
 # Getting started
 
 ## Install
@@ -59,3 +63,10 @@ Settings are read from `SchedulerJobs:{jobName}`.
 ```
 
 The host does not start if a job is invalid. See [Jobs and options](jobs-and-options.md).
+
+## Optional packages
+
+- [Dashboard](dashboard.md): the `CronScheduler.Dashboard` package, a web page to view and control jobs.
+- [MCP endpoint](mcp.md): the `CronScheduler.Mcp` package, tools for AI agents.
+
+`CronScheduler.Extensions` itself includes [monitoring](monitoring.md) and an [AI agent skill](ai-agent-skill.md).

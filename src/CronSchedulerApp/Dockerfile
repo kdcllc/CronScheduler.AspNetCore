@@ -18,6 +18,7 @@ COPY ["Directory.Build.targets", "Directory.Build.targets"]
 COPY ["src/CronSchedulerApp/CronSchedulerApp.csproj", "src/CronSchedulerApp/"]
 COPY ["src/CronScheduler.AspNetCore/CronScheduler.AspNetCore.csproj", "src/CronScheduler.AspNetCore/"]
 COPY ["src/CronScheduler.Extensions/CronScheduler.Extensions.csproj", "src/CronScheduler.Extensions/"]
+COPY ["src/CronScheduler.Dashboard/CronScheduler.Dashboard.csproj", "src/CronScheduler.Dashboard/"]
 RUN dotnet restore "src/CronSchedulerApp/CronSchedulerApp.csproj"
 COPY . .
 WORKDIR "/src/src/CronSchedulerApp"

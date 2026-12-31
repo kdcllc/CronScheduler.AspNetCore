@@ -23,6 +23,9 @@ internal class SchedulerRegistration : ISchedulerRegistration
     private readonly ConcurrentDictionary<string, string[]> _scheduleFailures = new ConcurrentDictionary<string, string[]>();
     private readonly TimeProvider _timeProvider;
 
+    // what each job was last scheduled from; written under _publishGate together with its wrapper.
+    private readonly ConcurrentDictionary<string, JobDefinition> _definitions = new ConcurrentDictionary<string, JobDefinition>();
+
     // the names that had a schedule at least once since their last Remove; only they skip RunImmediately.
     private readonly ConcurrentDictionary<string, bool> _everScheduled = new ConcurrentDictionary<string, bool>();
     private readonly object _wakeGate = new object();
@@ -126,16 +129,140 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
     public bool Remove(string jobName)
     {
-        _scheduleFailures.TryRemove(jobName, out _);
-        _everScheduled.TryRemove(jobName, out _);
+        bool removed;
 
-        var removed = _jobs.TryRemove(jobName, out _)
-            && _wrappedJobs.TryRemove(jobName, out _);
+        // a concurrent schedule edit must not publish a wrapper for the removed job.
+        lock (_publishGate)
+        {
+            // cleared under the gate, so a concurrent edit cannot add them back.
+            _scheduleFailures.TryRemove(jobName, out _);
+            _everScheduled.TryRemove(jobName, out _);
+            removed = _jobs.TryRemove(jobName, out _)
+                && _wrappedJobs.TryRemove(jobName, out _);
+            _definitions.TryRemove(jobName, out _);
+        }
 
         Removed?.Invoke(jobName);
         Wake();
 
         return removed;
+    }
+
+    /// <summary>
+    /// Gets the CRON format of an expression: 6 fields include seconds.
+    /// </summary>
+    internal static CronFormat GetCronFormat(string cronSchedule)
+    {
+        return cronSchedule.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length == 6
+            ? CronFormat.IncludeSeconds
+            : CronFormat.Standard;
+    }
+
+    /// <summary>
+    /// Parses a schedule the way registration does.
+    /// </summary>
+    internal static CronExpression ParseSchedule(string cronSchedule, int? jitterSeed)
+    {
+        var format = GetCronFormat(cronSchedule);
+
+        return jitterSeed.HasValue
+            ? CronExpression.Parse(cronSchedule, format, jitterSeed.Value)
+            : CronExpression.Parse(cronSchedule, format);
+    }
+
+    /// <summary>
+    /// Finds a time zone the way registration does; <see langword="null"/> or empty is the local zone.
+    /// </summary>
+    internal static TimeZoneInfo FindTimeZone(string? cronTimeZone)
+    {
+        return string.IsNullOrEmpty(cronTimeZone) ? TimeZoneInfo.Local : TimeZoneInfo.FindSystemTimeZoneById(cronTimeZone);
+    }
+
+    /// <summary>
+    /// Reads the wrapper and the definition of a job as one consistent pair.
+    /// </summary>
+    internal (SchedulerTaskWrapper? Wrapper, JobDefinition? Definition) Read(string jobName)
+    {
+        lock (_publishGate)
+        {
+            _wrappedJobs.TryGetValue(jobName, out var wrapper);
+            _definitions.TryGetValue(jobName, out var definition);
+
+            return (wrapper, definition);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the schedule of a registered job in memory, keeping its instance and overlap policy.
+    /// </summary>
+    /// <param name="jobName">The name of the job.</param>
+    /// <param name="cronSchedule">The new expression text.</param>
+    /// <param name="timeZone">The new time zone.</param>
+    /// <param name="parse">Parses the expression with the job's jitter seed; returns <see langword="null"/> to reject it.
+    /// It is called under the publish gate.</param>
+    /// <param name="change">The schedule before the change.</param>
+    /// <returns><see langword="false"/> when the job is unknown or <paramref name="parse"/> rejected the expression.</returns>
+    internal bool TryReschedule(
+        string jobName,
+        string cronSchedule,
+        TimeZoneInfo timeZone,
+        Func<int?, CronExpression?> parse,
+        out (bool Known, string CronSchedule, string TimeZone) change)
+    {
+        change = (false, string.Empty, string.Empty);
+
+        lock (_publishGate)
+        {
+            if (!_jobs.TryGetValue(jobName, out var job))
+            {
+                return false;
+            }
+
+            _wrappedJobs.TryGetValue(jobName, out var previous);
+
+            if (!_definitions.TryGetValue(jobName, out var definition))
+            {
+                definition = new JobDefinition(new SchedulerOptions(), TimeZoneInfo.Local.Id);
+            }
+
+            change = (true, definition.CronSchedule, previous?.TimeZoneInfo.Id ?? definition.CronTimeZone);
+
+            var expression = parse(definition.CronJitterSeed);
+            if (expression == null)
+            {
+                return false;
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            var next = expression.GetNextOccurrence(now, timeZone);
+
+            // an expression that never matches, such as February 30, has no next occurrence.
+            if (!next.HasValue)
+            {
+                return false;
+            }
+
+            var wrapper = new SchedulerTaskWrapper(expression, previous?.ScheduledJob ?? job, next.Value, timeZone, _timeProvider)
+            {
+                OverlapPolicy = previous?.OverlapPolicy ?? definition.OverlapPolicy
+            };
+
+            // as with a reload, an immediate run that has not started yet stays due.
+            if (previous?.IsImmediatePending == true)
+            {
+                wrapper.NextRunTime = now;
+                wrapper.IsImmediatePending = true;
+            }
+
+            _definitions[jobName] = definition.Override(cronSchedule, timeZone.Id);
+            _wrappedJobs[jobName] = wrapper;
+            _everScheduled[jobName] = true;
+            _scheduleFailures.TryRemove(jobName, out _);
+        }
+
+        Wake();
+
+        return true;
     }
 
     /// <summary>
@@ -246,14 +373,6 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
     private bool AddJob(string name, IScheduledJob job, SchedulerOptions options)
     {
-        _jobs[name] = job;
-
-        // set before Create, which may throw.
-        if (job is DescriptorJob descriptorJob)
-        {
-            descriptorJob.UseScopePerRun = options.UseScopePerRun;
-        }
-
         var failures = new List<string>();
         SchedulerTaskWrapper? wrapped;
         DateTimeOffset currentTimeUtc;
@@ -265,6 +384,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
         catch (Exception ex)
         {
             failures.Add($"job '{name}': CronSchedule '{options.CronSchedule}' is invalid: {ex.Message}");
+            RecordUnscheduled(name, job, options);
             throw;
         }
         finally
@@ -282,6 +402,8 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
         if (wrapped == null)
         {
+            RecordUnscheduled(name, job, options);
+
             return false;
         }
 
@@ -299,6 +421,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
                 wrapped.IsImmediatePending = true;
             }
 
+            Accept(name, job, options, wrapped.TimeZoneInfo.Id);
             _wrappedJobs[name] = wrapped;
             _everScheduled[name] = true;
         }
@@ -306,6 +429,41 @@ internal class SchedulerRegistration : ISchedulerRegistration
         Wake();
 
         return true;
+    }
+
+    // the only place an add or update changes the job; must be called while holding _publishGate.
+    private void Accept(string name, IScheduledJob job, SchedulerOptions options, string timeZone)
+    {
+        _jobs[name] = job;
+        _definitions[name] = new JobDefinition(options, timeZone);
+
+        if (job is DescriptorJob descriptorJob)
+        {
+            descriptorJob.UseScopePerRun = options.UseScopePerRun;
+        }
+    }
+
+    // a job that keeps its previous wrapper is left unchanged by a failed update.
+    private void RecordUnscheduled(string name, IScheduledJob job, SchedulerOptions options)
+    {
+        string timeZone;
+
+        try
+        {
+            timeZone = FindTimeZone(options.CronTimeZone).Id;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            timeZone = TimeZoneInfo.Local.Id;
+        }
+
+        lock (_publishGate)
+        {
+            if (!_wrappedJobs.ContainsKey(name))
+            {
+                Accept(name, job, options, timeZone);
+            }
+        }
     }
 
     private SchedulerTaskWrapper? Create(
@@ -322,7 +480,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
         {
             try
             {
-                timeZone = TimeZoneInfo.FindSystemTimeZoneById(options.CronTimeZone);
+                timeZone = FindTimeZone(options.CronTimeZone);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -342,13 +500,7 @@ internal class SchedulerRegistration : ISchedulerRegistration
 
         _logger.TimeZone(jobName, timeZone.Id);
 
-        var format = options.CronSchedule.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length == 6
-            ? CronFormat.IncludeSeconds
-            : CronFormat.Standard;
-
-        var crontabSchedule = options.CronJitterSeed.HasValue
-            ? CronExpression.Parse(options.CronSchedule, format, options.CronJitterSeed.Value)
-            : CronExpression.Parse(options.CronSchedule, format);
+        var crontabSchedule = ParseSchedule(options.CronSchedule, options.CronJitterSeed);
 
         var nextOccurrence = crontabSchedule.GetNextOccurrence(currentTimeUtc, timeZone);
 
@@ -366,5 +518,51 @@ internal class SchedulerRegistration : ISchedulerRegistration
         {
             OverlapPolicy = options.OverlapPolicy
         };
+    }
+}
+
+/// <summary>
+/// The values of the <see cref="SchedulerOptions"/> a job was scheduled from, which its wrapper does not hold.
+/// </summary>
+internal sealed class JobDefinition
+{
+    public JobDefinition(SchedulerOptions options, string cronTimeZone)
+    {
+        CronSchedule = options.CronSchedule ?? string.Empty;
+        CronTimeZone = cronTimeZone;
+        CronJitterSeed = options.CronJitterSeed;
+        RunImmediately = options.RunImmediately;
+        UseScopePerRun = options.UseScopePerRun;
+        OverlapPolicy = options.OverlapPolicy;
+    }
+
+    private JobDefinition(JobDefinition source, string cronSchedule, string cronTimeZone)
+    {
+        CronSchedule = cronSchedule;
+        CronTimeZone = cronTimeZone;
+        CronJitterSeed = source.CronJitterSeed;
+        RunImmediately = source.RunImmediately;
+        UseScopePerRun = source.UseScopePerRun;
+        OverlapPolicy = source.OverlapPolicy;
+        ScheduleOverridden = true;
+    }
+
+    public string CronSchedule { get; }
+
+    public string CronTimeZone { get; }
+
+    public int? CronJitterSeed { get; }
+
+    public bool RunImmediately { get; }
+
+    public bool UseScopePerRun { get; }
+
+    public OverlapPolicy OverlapPolicy { get; }
+
+    public bool ScheduleOverridden { get; }
+
+    public JobDefinition Override(string cronSchedule, string cronTimeZone)
+    {
+        return new JobDefinition(this, cronSchedule, cronTimeZone);
     }
 }

@@ -1,0 +1,72 @@
+@host = http://localhost:5080
+
+### Dashboard options
+GET {{host}}/cron/api/config
+
+### All jobs
+GET {{host}}/cron/api/jobs
+
+### One job
+GET {{host}}/cron/api/jobs/ReportJob
+
+### Run history
+GET {{host}}/cron/api/jobs/FlakyJob/runs
+
+### Next occurrences (count from 1 to 100)
+GET {{host}}/cron/api/jobs/CleanupJob/occurrences?count=5
+
+### Startup jobs
+GET {{host}}/cron/api/startup-jobs
+
+### Run a job now
+POST {{host}}/cron/api/jobs/ReportJob/trigger
+X-CronScheduler-Dashboard: 1
+
+### Pause a job
+POST {{host}}/cron/api/jobs/CleanupJob/pause
+X-CronScheduler-Dashboard: 1
+
+### Resume a job
+POST {{host}}/cron/api/jobs/CleanupJob/resume
+X-CronScheduler-Dashboard: 1
+
+### Validate a schedule without applying it
+POST {{host}}/cron/api/schedule/validate
+X-CronScheduler-Dashboard: 1
+Content-Type: application/json
+
+{ "cronSchedule": "*/15 * * * * *", "cronTimeZone": "UTC", "count": 5 }
+
+### Change a schedule (in memory, reset on restart)
+PUT {{host}}/cron/api/jobs/HeartbeatJob/schedule
+X-CronScheduler-Dashboard: 1
+Content-Type: application/json
+
+{ "cronSchedule": "*/15 * * * * *", "cronTimeZone": "UTC" }
+
+### Health check
+GET {{host}}/healthz
+
+### MCP: initialize
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "initialize",
+  "params": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": {},
+    "clientInfo": { "name": "http-file", "version": "1.0.0" }
+  }
+}
+
+### MCP: list the tools
+POST {{host}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2025-06-18
+
+{ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }

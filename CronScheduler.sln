@@ -40,6 +40,14 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronScheduler.Extensions", 
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronScheduler.AotCanary", "test\CronScheduler.AotCanary\CronScheduler.AotCanary.csproj", "{1C75972A-84E4-4B69-B0E1-E33A2D9D53F5}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronScheduler.Dashboard", "src\CronScheduler.Dashboard\CronScheduler.Dashboard.csproj", "{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronScheduler.Dashboard.AotCanary", "test\CronScheduler.Dashboard.AotCanary\CronScheduler.Dashboard.AotCanary.csproj", "{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronScheduler.Mcp", "src\CronScheduler.Mcp\CronScheduler.Mcp.csproj", "{490B4295-EF3E-4476-B43D-B3EB50E45B25}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CronSchedulerDashboardSample", "src\CronSchedulerDashboardSample\CronSchedulerDashboardSample.csproj", "{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -72,6 +80,22 @@ Global
 		{1C75972A-84E4-4B69-B0E1-E33A2D9D53F5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1C75972A-84E4-4B69-B0E1-E33A2D9D53F5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1C75972A-84E4-4B69-B0E1-E33A2D9D53F5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52}.Release|Any CPU.Build.0 = Release|Any CPU
+		{490B4295-EF3E-4476-B43D-B3EB50E45B25}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{490B4295-EF3E-4476-B43D-B3EB50E45B25}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{490B4295-EF3E-4476-B43D-B3EB50E45B25}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{490B4295-EF3E-4476-B43D-B3EB50E45B25}.Release|Any CPU.Build.0 = Release|Any CPU
+		{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -83,6 +107,10 @@ Global
 		{C31428BE-C8EE-48C6-84B3-3E8C8D0B044A} = {452CDE01-5BD5-47B1-8AE6-9542836B5537}
 		{313CA832-79DE-4EE0-8745-477B36F8B65A} = {452CDE01-5BD5-47B1-8AE6-9542836B5537}
 		{1C75972A-84E4-4B69-B0E1-E33A2D9D53F5} = {8C00CEBF-3DE8-427B-8E69-EA16D68ADA92}
+		{6E0B9A52-3F41-4C57-9E0A-2D6B7C1A8F31} = {452CDE01-5BD5-47B1-8AE6-9542836B5537}
+		{B7C4D1E8-5A2F-4E93-8C16-4F9D0A3E7B52} = {8C00CEBF-3DE8-427B-8E69-EA16D68ADA92}
+		{490B4295-EF3E-4476-B43D-B3EB50E45B25} = {452CDE01-5BD5-47B1-8AE6-9542836B5537}
+		{72C77A7C-CDB3-4CF6-9580-443CFFEC50B5} = {452CDE01-5BD5-47B1-8AE6-9542836B5537}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {ED9365FF-7ECC-4971-B0FF-324C619F4691}

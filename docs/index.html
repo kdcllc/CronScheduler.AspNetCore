@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CronScheduler: cron jobs for .NET with a live dashboard</title>
+<meta name="description" content="CronScheduler is a lightweight .NET cron job scheduler with a live web dashboard, MCP tools for AI agents, health checks and OpenTelemetry.">
+<link rel="canonical" href="https://kdcllc.github.io/CronScheduler.AspNetCore/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CronScheduler">
+<meta property="og:title" content="CronScheduler: cron jobs for .NET with a live dashboard">
+<meta property="og:description" content="CronScheduler is a lightweight .NET cron job scheduler with a live web dashboard, MCP tools for AI agents, health checks and OpenTelemetry.">
+<meta property="og:url" content="https://kdcllc.github.io/CronScheduler.AspNetCore/">
+<meta property="og:image" content="https://kdcllc.github.io/CronScheduler.AspNetCore/images/jobs-light.png">
+<meta property="og:image:width" content="1400">
+<meta property="og:image:height" content="730">
+<meta property="og:image:alt" content="CronScheduler dashboard listing four .NET cron jobs with paused, failing, idle and running states, next run times and Trigger and Pause buttons">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CronScheduler: cron jobs for .NET with a live dashboard">
+<meta name="twitter:description" content="CronScheduler is a lightweight .NET cron job scheduler with a live web dashboard, MCP tools for AI agents, health checks and OpenTelemetry.">
+<meta name="twitter:image" content="https://kdcllc.github.io/CronScheduler.AspNetCore/images/jobs-light.png">
+<meta name="twitter:image:alt" content="CronScheduler dashboard listing four .NET cron jobs with paused, failing, idle and running states, next run times and Trigger and Pause buttons">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e141b" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "CronScheduler.AspNetCore",
+  "description": "CronScheduler is a lightweight .NET cron job scheduler with a live web dashboard, MCP tools for AI agents, health checks and OpenTelemetry.",
+  "codeRepository": "https://github.com/kdcllc/CronScheduler.AspNetCore",
+  "programmingLanguage": "C#",
+  "runtimePlatform": ".NET",
+  "license": "https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE",
+  "keywords": [
+    "cron",
+    "scheduler",
+    ".NET",
+    "ASP.NET Core",
+    "background jobs",
+    "dashboard",
+    "MCP",
+    "Native AOT",
+    "OpenTelemetry"
+  ],
+  "url": "https://kdcllc.github.io/CronScheduler.AspNetCore/",
+  "image": "https://kdcllc.github.io/CronScheduler.AspNetCore/images/jobs-light.png",
+  "author": {
+    "@type": "Organization",
+    "name": "King David Consulting LLC"
+  }
+}
+</script>
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="CronScheduler logo" width="32" height="32"><span>CronScheduler</span></a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#about">About</a></li>
+        <li><a href="#screenshots">Screenshots</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#packages">Packages</a></li>
+        <li><a href="#quick-start">Quick start</a></li>
+        <li><a href="#dashboard">Dashboard</a></li>
+        <li><a href="#ai-agents">AI agents</a></li>
+        <li><a href="#monitoring">Monitoring</a></li>
+        <li><a href="#docs">Docs</a></li>
+        <li><a href="#releases">Releases</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Cron jobs for .NET, with a live dashboard</h1>
+      <p class="lead">CronScheduler runs cron jobs inside any .NET Generic Host. Watch them, trigger them, pause them and reschedule them from a web dashboard, or let an AI agent do it over MCP.</p>
+      <div class="btns">
+        <a class="btn primary" href="articles/getting-started.html">Get started</a>
+        <a class="btn" href="https://github.com/kdcllc/CronScheduler.AspNetCore">GitHub</a>
+        <a class="btn" href="https://www.nuget.org/packages/CronScheduler.Extensions">NuGet</a>
+      </div>
+      <figure>
+        <a href="images/jobs-light.png"><img src="images/jobs-light.png" alt="CronScheduler dashboard listing four .NET cron jobs with paused, failing, idle and running states, next run times and Trigger and Pause buttons" width="1400" height="730"></a>
+        <figcaption>The jobs view of the sample app: one job paused, one failing, one idle and one running.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <section id="about">
+    <div class="wrap">
+      <h2>Why CronScheduler</h2>
+      <div class="grid">
+        <article class="card"><h3>Lightweight and in-process</h3><p>Cron jobs run inside your .NET Generic Host. There is no separate server and no job database, which makes it a simpler alternative to Quartz and Hangfire when you do not need persistent job storage.</p></article>
+        <article class="card"><h3>Safe by default</h3><p>No overlapping runs unless you choose them, a new dependency injection scope for each run, and startup validation of every job.</p></article>
+        <article class="card"><h3>Kubernetes and Docker friendly</h3><p><code>IStartupJob</code> finishes async initialization, such as database migrations, before the app starts serving requests.</p></article>
+        <article class="card"><h3>Native AOT</h3><p>The <code>net10.0</code> build of the scheduler is AOT compatible. Testable with <code>TimeProvider</code>.</p></article>
+        <article class="card"><h3>OpenTelemetry</h3><p>Traces and metrics under the name <code>CronScheduler</code>, with no OpenTelemetry dependency in the library.</p></article>
+        <article class="card"><h3>Full cron syntax</h3><p>Five or six fields, macros, time zones, <code>L</code>, <code>W</code>, <code>#</code> and deterministic jitter with <code>H</code>, powered by Cronos.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <h2>See the dashboard</h2>
+      <p>Real screenshots of the sample applications. Select an image to open it at full size.</p>
+      <div class="gallery">
+        <figure>
+          <a href="images/jobs-dark.png"><img src="images/jobs-dark.png" alt="CronScheduler dashboard jobs table in dark mode with colored state badges" width="1400" height="730" loading="lazy"></a>
+          <figcaption><strong>Dark mode.</strong> The page follows your system theme and has a theme toggle.</figcaption>
+        </figure>
+        <figure class="tall end">
+          <a href="images/job-failed-run.png"><img src="images/job-failed-run.png" alt="FlakyJob detail page with job settings, next occurrences and run history showing a failed run and its InvalidOperationException stack trace" width="1400" height="1743" loading="lazy"></a>
+          <figcaption><strong>Run history with error details.</strong> See which run failed, when, how long it took and why.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/schedule-editor-valid.png"><img src="images/schedule-editor-valid.png" alt="Schedule editor with the cron expression */15 9-17 * * MON-FRI and a preview of the next five run times" width="1384" height="287" loading="lazy"></a>
+          <figcaption><strong>Edit a schedule live.</strong> A valid expression previews the next run times before you save.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/schedule-editor-invalid.png"><img src="images/schedule-editor-invalid.png" alt="Schedule editor showing a validation error because 61 is not a valid minute, with the Save button disabled" width="1384" height="206" loading="lazy"></a>
+          <figcaption><strong>Invalid cron is rejected.</strong> The error names the field that is wrong, and Save stays disabled.</figcaption>
+        </figure>
+        <figure>
+          <a href="images/toast-schedule-saved.png"><img src="images/toast-schedule-saved.png" alt="Dashboard showing a Schedule saved notification after the HeartbeatJob schedule was changed" width="1400" height="900" loading="lazy"></a>
+          <figcaption><strong>Saved without a restart.</strong> The change applies to the running process and is marked as overridden.</figcaption>
+        </figure>
+        <figure>
+          <a href="images/toast-pause.png"><img src="images/toast-pause.png" alt="Jobs list with a notification confirming that CleanupJob was paused" width="1400" height="900" loading="lazy"></a>
+          <figcaption><strong>Pause, resume, trigger.</strong> One click acts on a job and a notification confirms it.</figcaption>
+        </figure>
+        <figure class="tall late">
+          <a href="images/job-running-pending.png"><img src="images/job-running-pending.png" alt="ReportJob detail page showing a running manual run and a pending QueueOne run" width="1400" height="1357" loading="lazy"></a>
+          <figcaption><strong>Running and pending runs.</strong> Overlap policy, active runs and the queued run are visible per job.</figcaption>
+        </figure>
+        <figure>
+          <a href="images/app-sign-in.png"><img src="images/app-sign-in.png" alt="Sign-in page of the CronSchedulerApp sample, shown when an anonymous user opens the dashboard" width="1280" height="602" loading="lazy"></a>
+          <figcaption><strong>Behind your own login.</strong> In the CronSchedulerApp sample, anonymous visitors are sent to ASP.NET Core Identity.</figcaption>
+        </figure>
+        <figure class="phone wide">
+          <a href="images/mobile-job-detail.png"><img src="images/mobile-job-detail.png" alt="Job detail page on a narrow mobile screen showing the state, schedule and run counters of ReportJob" width="390" height="844" loading="lazy"></a>
+          <figcaption><strong>Works on a phone.</strong> Check a job from a narrow screen.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/startup-jobs.png"><img src="images/startup-jobs.png" alt="Startup jobs panel with one succeeded and one failed startup job and its error message" width="1384" height="254" loading="lazy"></a>
+          <figcaption><strong>Startup job results.</strong> A failed startup job shows its exception type and message.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/filter-failing.png"><img src="images/filter-failing.png" alt="Jobs table filtered to the failing state, showing only FlakyJob" width="1384" height="265" loading="lazy"></a>
+          <figcaption><strong>Filter by failing.</strong> Find the jobs that need attention.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/filter-paused.png"><img src="images/filter-paused.png" alt="Jobs table filtered to the paused state, showing only CleanupJob" width="1384" height="265" loading="lazy"></a>
+          <figcaption><strong>Filter by paused.</strong> Check what is switched off, or search jobs by name.</figcaption>
+        </figure>
+        <figure class="wide">
+          <a href="images/app-dashboard.png"><img src="images/app-dashboard.png" alt="Signed-in dashboard of the CronSchedulerApp sample with TorahQuoteJob, UserJob and two startup jobs" width="1400" height="660" loading="lazy"></a>
+          <figcaption><strong>In a real app.</strong> The same dashboard inside an existing ASP.NET Core application, with a custom title.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install</h2>
+      <pre><code>dotnet add package CronScheduler.Extensions
+dotnet add package CronScheduler.AspNetCore
+dotnet add package CronScheduler.Dashboard
+dotnet add package CronScheduler.Mcp</code></pre>
+      <p>Most apps need only <code>CronScheduler.Extensions</code>. Add <code>CronScheduler.AspNetCore</code> only for the legacy <code>IWebHost</code> extension on <code>netstandard2.0</code>; it has no API on <code>net10.0</code>. The dashboard and MCP packages are optional.</p>
+    </div>
+  </section>
+
+  <section id="packages">
+    <div class="wrap">
+      <h2>Packages</h2>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Package</th><th>Version</th><th>Contents</th><th>Targets</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Extensions">CronScheduler.Extensions</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Extensions"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Extensions.svg" alt="Latest CronScheduler.Extensions version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Scheduler, startup jobs, background queue, monitoring, health check</td><td><code>net10.0</code>, <code>netstandard2.0</code></td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.AspNetCore">CronScheduler.AspNetCore</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.AspNetCore"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.AspNetCore.svg" alt="Latest CronScheduler.AspNetCore version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Legacy <code>IWebHost</code> extension</td><td><code>net10.0</code>, <code>netstandard2.0</code></td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Dashboard">CronScheduler.Dashboard</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Dashboard"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Dashboard.svg" alt="Latest CronScheduler.Dashboard version on NuGet" width="90" height="20" loading="lazy"></a></td><td>Web dashboard and JSON API</td><td><code>net10.0</code></td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/CronScheduler.Mcp">CronScheduler.Mcp</a></td><td><a href="https://www.nuget.org/packages/CronScheduler.Mcp"><img class="badge" src="https://img.shields.io/nuget/v/CronScheduler.Mcp.svg" alt="Latest CronScheduler.Mcp version on NuGet" width="90" height="20" loading="lazy"></a></td><td>MCP endpoint for AI agents</td><td><code>net10.0</code></td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="quick-start">
+    <div class="wrap">
+      <h2>Quick start</h2>
+      <p>Write a job and register it in <code>Program.cs</code> of an ASP.NET Core project.</p>
+      <pre><code>using CronScheduler.Extensions.Scheduler;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScheduler(ctx =&gt; ctx.AddJob&lt;ReportJob&gt;());
+
+var app = builder.Build();
+await app.RunAsync();
+
+public class ReportJob : IScheduledJob
+{
+    public string Name =&gt; nameof(ReportJob);
+
+    public Task ExecuteAsync(CancellationToken cancellationToken) =&gt; Console.Out.WriteLineAsync("ReportJob ran");
+}</code></pre>
+      <p>Set the schedule in <code>appsettings.json</code>. Settings are read from <code>SchedulerJobs:{jobName}</code>.</p>
+      <pre><code>{ "SchedulerJobs": { "ReportJob": { "CronSchedule": "0 */5 * * * *", "CronTimeZone": "UTC", "RunImmediately": true } } }</code></pre>
+      <p>In a console app, add the <code>Microsoft.Extensions.Hosting</code> package, add <code>using Microsoft.Extensions.DependencyInjection;</code> and <code>using Microsoft.Extensions.Hosting;</code>, and use <code>Host.CreateApplicationBuilder(args)</code> instead of <code>WebApplication.CreateBuilder(args)</code>.</p>
+      <p>Then add the dashboard with two lines. Your app supplies authentication and the <code>CronAdmins</code> policy; see the complete example below.</p>
+      <pre><code>builder.Services.AddCronSchedulerDashboard();
+
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization("CronAdmins");</code></pre>
+    </div>
+  </section>
+
+  <section id="dashboard">
+    <div class="wrap">
+      <h2>Jobs dashboard</h2>
+      <div class="grid">
+        <article class="card"><h3>See everything</h3><p>Job state, search and filter, run history, next occurrences and startup job results.</p></article>
+        <article class="card"><h3>Act on jobs</h3><p>Trigger, pause and resume. Change a cron schedule live, with validation and a preview.</p></article>
+        <article class="card"><h3>JSON API</h3><p>Every view is backed by a documented JSON API behind the same authorization.</p></article>
+        <article class="card"><h3>Lock it down further</h3><p><code>ReadOnly</code> rejects every change, and <code>AllowScheduleEdits = false</code> disables schedule edits.</p></article>
+      </div>
+      <p class="note"><strong>It fails closed.</strong> With no authorization policy on the endpoint (no <code>RequireAuthorization</code> and no fallback policy), or with <code>AllowAnonymous</code>, every request gets <code>403</code>, including in Development. The package has no login page.</p>
+      <p>A complete <code>Program.cs</code> with cookie authentication:</p>
+      <pre><code>using CronScheduler.Extensions.Scheduler;
+using Microsoft.AspNetCore.Authentication.Cookies;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+builder.Services.AddAuthorizationBuilder().AddPolicy("CronAdmins", p =&gt; p.RequireRole("admin"));
+builder.Services.AddScheduler(b =&gt; b.AddJob&lt;CleanupJob&gt;(configure: o =&gt; o.CronSchedule = "0 * * * *"));
+builder.Services.AddCronSchedulerDashboard(o =&gt; o.Title = "My jobs");
+
+var app = builder.Build();
+app.MapCronSchedulerDashboard("/cron").RequireAuthorization("CronAdmins");
+await app.RunAsync();
+
+public class CleanupJob : IScheduledJob
+{
+    public string Name =&gt; nameof(CleanupJob);
+
+    public Task ExecuteAsync(CancellationToken cancellationToken) =&gt; Task.CompletedTask;
+}</code></pre>
+      <p><a href="articles/dashboard.html">Dashboard guide, options and JSON API</a></p>
+    </div>
+  </section>
+
+  <section id="ai-agents">
+    <div class="wrap">
+      <h2>Built for AI agents</h2>
+      <h3>MCP server</h3>
+      <p><code>CronScheduler.Mcp</code> exposes your jobs over the Model Context Protocol with stateless streamable HTTP. It fails closed like the dashboard.</p>
+      <pre><code>builder.Services.AddCronSchedulerMcp(o =&gt; o.ReadOnly = true);
+
+app.MapCronSchedulerMcp().RequireAuthorization(); // default path /mcp/cronscheduler</code></pre>
+      <div class="scroll">
+      <table>
+        <thead><tr><th>Tool</th><th>Available</th></tr></thead>
+        <tbody>
+          <tr><td><code>list_jobs</code></td><td>Always</td></tr>
+          <tr><td><code>get_job</code></td><td>Always</td></tr>
+          <tr><td><code>get_job_runs</code></td><td>Always</td></tr>
+          <tr><td><code>get_next_occurrences</code></td><td>Always</td></tr>
+          <tr><td><code>list_startup_jobs</code></td><td>Always</td></tr>
+          <tr><td><code>validate_schedule</code></td><td>Always</td></tr>
+          <tr><td><code>trigger_job</code></td><td>Unless <code>ReadOnly</code></td></tr>
+          <tr><td><code>pause_job</code></td><td>Unless <code>ReadOnly</code></td></tr>
+          <tr><td><code>resume_job</code></td><td>Unless <code>ReadOnly</code></td></tr>
+          <tr><td><code>update_job_schedule</code></td><td>With <code>AllowScheduleEdits</code>, and not <code>ReadOnly</code></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Connect Claude Code with a bearer token (your app needs a scheme that accepts it, such as JWT bearer). Replace the URL with yours and never commit a token.</p>
+      <pre><code>claude mcp add --transport http cronscheduler https://localhost:5001/mcp/cronscheduler --header "Authorization: Bearer $CRON_TOKEN"</code></pre>
+      <p><a href="articles/mcp.html">MCP guide, including VS Code and Cursor setup</a></p>
+      <h3>Agent skill</h3>
+      <p>An Agent Skill teaches coding agents how to use the library. Install it with the skills CLI:</p>
+      <pre><code>npx skills add kdcllc/CronScheduler.AspNetCore</code></pre>
+      <p>As a Claude Code plugin:</p>
+      <pre><code>/plugin marketplace add kdcllc/CronScheduler.AspNetCore
+/plugin install cronscheduler@cronscheduler</code></pre>
+      <p>Or copy it from the NuGet cache, where the <code>CronScheduler.Extensions</code> package carries the version that matches it:</p>
+      <pre><code>mkdir -p .claude/skills
+cp -r ~/.nuget/packages/cronscheduler.extensions/&lt;version&gt;/skills/cronscheduler .claude/skills/</code></pre>
+      <p>Or point your <code>AGENTS.md</code> or <code>.github/copilot-instructions.md</code> at it. <a href="articles/ai-agent-skill.html">Copy the snippet from the skill guide</a>.</p>
+    </div>
+  </section>
+
+  <section id="monitoring">
+    <div class="wrap">
+      <h2>Monitoring and health checks</h2>
+      <p><code>AddScheduler</code> registers <code>ISchedulerMonitor</code> (jobs, runs, next occurrences, startup jobs) and <code>IScheduleEditor</code> (validate and change schedules).</p>
+      <pre><code>app.MapGet("/jobs", (ISchedulerMonitor monitor) =&gt; monitor.GetJobs()).RequireAuthorization();</code></pre>
+      <p>The health check reports <code>Degraded</code> or <code>Unhealthy</code> when a job fails repeatedly, and reports failed startup jobs.</p>
+      <pre><code>builder.Services.AddHealthChecks().AddCronScheduler();
+
+app.MapHealthChecks("/health");</code></pre>
+      <p>Export traces and metrics with the OpenTelemetry packages in your app.</p>
+      <pre><code>builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =&gt; tracing.AddSource(CronSchedulerDiagnostics.ActivitySourceName))
+    .WithMetrics(metrics =&gt; metrics.AddMeter(CronSchedulerDiagnostics.MeterName));</code></pre>
+      <p class="note"><strong>State is per process instance.</strong> Pause and resume, manual triggers, run history, startup job results and live schedule edits are held in memory. They are not shared across replicas and are lost on restart.</p>
+      <p><a href="articles/monitoring.html">Monitoring guide</a> and <a href="articles/observability.html">observability guide</a></p>
+    </div>
+  </section>
+
+  <section id="docs">
+    <div class="wrap">
+      <h2>Documentation and samples</h2>
+      <div class="grid">
+        <article class="card"><h3><a href="articles/getting-started.html">Guides</a></h3><p>Getting started, jobs and options, cron expressions, startup jobs, testing and Native AOT.</p></article>
+        <article class="card"><h3><a href="api/index.html">API reference</a></h3><p>Types and members of the libraries, generated from the source.</p></article>
+        <article class="card"><h3><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerDashboardSample">Dashboard sample</a></h3><p>A minimal API app with the dashboard, MCP endpoint and health check, with demo-only authentication.</p></article>
+        <article class="card"><h3><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerApp">Web app sample</a></h3><p>ASP.NET Core with Identity and the dashboard at <code>/cron</code>.</p></article>
+        <article class="card"><h3><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/tree/master/src/CronSchedulerWorker">Worker sample</a></h3><p>The .NET Worker template with CronScheduler.</p></article>
+        <article class="card"><h3><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/SUPPORT.md">Support</a></h3><p>Free help in GitHub issues, and paid help from the maintainer.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="releases">
+    <div class="wrap">
+      <h2>Releases</h2>
+      <p>Version 5.1.0 adds the monitoring API, the health check, the <code>CronScheduler.Dashboard</code> and <code>CronScheduler.Mcp</code> packages and the agent skill. It has no breaking change for existing code.</p>
+      <ul class="list">
+        <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/CHANGELOG.md">CHANGELOG</a></li>
+        <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/releases">GitHub releases</a></li>
+        <li><a href="articles/migration-5.html">Migrating to 5.x</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div>CronScheduler is open source under the MIT license.</div>
+    <ul>
+      <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore#readme">README</a></li>
+      <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/CHANGELOG.md">CHANGELOG</a></li>
+      <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/releases">Releases</a></li>
+      <li><a href="https://github.com/kdcllc/CronScheduler.AspNetCore/blob/master/LICENSE">License</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

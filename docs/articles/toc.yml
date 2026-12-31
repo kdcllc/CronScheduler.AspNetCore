@@ -6,6 +6,14 @@
   href: jobs-and-options.md
 - name: Scheduler control
   href: scheduler-control.md
+- name: Monitoring and health checks
+  href: monitoring.md
+- name: Dashboard
+  href: dashboard.md
+- name: MCP server
+  href: mcp.md
+- name: AI agent skill
+  href: ai-agent-skill.md
 - name: Startup jobs
   href: startup-jobs.md
 - name: Background queue
@@ -16,7 +24,7 @@
   href: testing.md
 - name: Native AOT
   href: native-aot.md
-- name: Migrating to 5.0
+- name: Migrating to 5.x
   href: migration-5.md
 - name: Support
   href: support.md

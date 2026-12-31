@@ -1,3 +1,7 @@
+---
+description: "Trigger, pause and resume CronScheduler jobs at runtime with ISchedulerControl."
+---
+
 # Scheduler control
 
 Inject `ISchedulerControl` to control jobs by name.
@@ -36,3 +40,8 @@ The task completes when the run is started or queued, not when it ends. The toke
 - Both return `false` for an unknown job.
 
 The paused state is kept in memory only.
+
+## See also
+
+- [Monitoring](monitoring.md): read job state and run history, and change schedules at runtime.
+- [Dashboard](dashboard.md): view and control jobs from a browser.

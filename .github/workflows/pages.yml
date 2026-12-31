@@ -48,6 +48,12 @@ jobs:
       - name: Build site
         run: dotnet docfx docs/docfx.json
 
+      # docfx lists only the pages it renders; the landing page is a plain resource file.
+      - name: Add the landing page to the sitemap
+        run: |
+          grep -q '</urlset>' docs/_site/sitemap.xml
+          sed -i 's#</urlset>#  <url>\n    <loc>https://kdcllc.github.io/CronScheduler.AspNetCore/</loc>\n  </url>\n</urlset>#' docs/_site/sitemap.xml
+
       - name: Upload site artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@v5

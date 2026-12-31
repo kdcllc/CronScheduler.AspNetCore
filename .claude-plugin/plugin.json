@@ -1,0 +1,10 @@
+{
+  "name": "cronscheduler",
+  "description": "Agent skill for the CronScheduler .NET library: cron jobs, startup jobs, background queue, dashboard, MCP, health checks and testing.",
+  "version": "5.1.0",
+  "author": { "name": "kdcllc" },
+  "homepage": "https://kdcllc.github.io/CronScheduler.AspNetCore/",
+  "repository": "https://github.com/kdcllc/CronScheduler.AspNetCore",
+  "license": "MIT",
+  "keywords": ["cron", "scheduler", "dotnet", "aspnetcore", "background-jobs", "mcp"]
+}

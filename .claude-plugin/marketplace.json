@@ -1,0 +1,13 @@
+{
+  "name": "cronscheduler",
+  "description": "Agent skills for the CronScheduler .NET library.",
+  "owner": { "name": "kdcllc" },
+  "plugins": [
+    {
+      "name": "cronscheduler",
+      "source": "./",
+      "description": "Agent skill for the CronScheduler .NET library.",
+      "version": "5.1.0"
+    }
+  ]
+}

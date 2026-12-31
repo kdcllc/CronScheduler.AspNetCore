@@ -1,3 +1,7 @@
+---
+description: "Test CronScheduler jobs and schedules with FakeTimeProvider."
+---
+
 # Testing
 
 The scheduler reads time from `TimeProvider`. Register a `FakeTimeProvider` to move time in tests. It is in the `Microsoft.Extensions.TimeProvider.Testing` package.
@@ -25,3 +29,26 @@ await host.StopAsync();
 ```
 
 Let the job report that it ran, for example with a `TaskCompletionSource`. Wait for that signal with a timeout. Do not rely on a fixed sleep.
+
+## Assert on run history
+
+Resolve `ISchedulerMonitor` from the test host to read the runs of a job. `GetRuns` returns the newest run first. A run is listed as `Running` until it ends, so wait for a finished record. Add the two `using` directives at the top of the file and the rest before `host.StopAsync()`.
+
+```csharp
+using CronScheduler.Extensions.Monitoring;
+using CronScheduler.Extensions.Scheduler;
+
+var control = host.Services.GetRequiredService<ISchedulerControl>();
+var monitor = host.Services.GetRequiredService<ISchedulerMonitor>();
+
+Assert.True(await control.TriggerAsync("ReportJob", CancellationToken.None));
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+JobRunRecord? run;
+while ((run = monitor.GetRuns("ReportJob").FirstOrDefault(r => r.Status != JobRunStatus.Running)) is null)
+{
+    await Task.Delay(10, timeout.Token);
+}
+
+Assert.Equal(JobRunStatus.Succeeded, run.Status);
+```

@@ -1,3 +1,7 @@
+---
+description: "Cron format in CronScheduler: five or six fields, macros, special characters, time zones and deterministic jitter."
+---
+
 # Cron expressions
 
 CronScheduler uses [Cronos](https://github.com/HangfireIO/Cronos) 0.13.0 to parse schedules. See the [Cronos format reference](https://github.com/HangfireIO/Cronos#cron-format).

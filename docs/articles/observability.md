@@ -1,3 +1,7 @@
+---
+description: "CronScheduler traces and metrics for OpenTelemetry: span names, attributes and instruments."
+---
+
 # Observability
 
 The library emits traces and metrics under the name `CronScheduler`. It does not depend on OpenTelemetry. The names are constants in `CronSchedulerDiagnostics`.
@@ -32,4 +36,30 @@ using CronScheduler.Extensions.Diagnostics;
 builder.Services.AddOpenTelemetry()
     .WithTracing(tracing => tracing.AddSource(CronSchedulerDiagnostics.ActivitySourceName))
     .WithMetrics(metrics => metrics.AddMeter(CronSchedulerDiagnostics.MeterName));
+```
+
+## Health checks
+
+`AddCronScheduler` adds a health check for the scheduler. It requires `AddScheduler`.
+
+```csharp
+builder.Services.AddHealthChecks().AddCronScheduler();
+
+app.MapHealthChecks("/health");
+```
+
+It reports jobs that fail repeatedly and startup jobs that failed. A successful run resets a job's count of consecutive failures.
+
+| `CronSchedulerHealthCheckOptions` member | Default | Meaning |
+| --- | --- | --- |
+| `DegradedFailureThreshold` | `1` | consecutive failures that report Degraded |
+| `UnhealthyFailureThreshold` | `3` | consecutive failures that report Unhealthy |
+| `IgnorePausedJobs` | `true` | paused jobs are not counted |
+| `FailedStartupJobIsDegraded` | `true` | a failed startup job reports Degraded |
+
+`AddCronScheduler` takes optional `name` (default `cronscheduler`), `tags` and `configure` arguments.
+
+```csharp
+builder.Services.AddHealthChecks()
+    .AddCronScheduler(configure: o => o.UnhealthyFailureThreshold = 5);
 ```

@@ -1,3 +1,7 @@
+---
+description: "Register CronScheduler jobs and configure schedules, overlap policy and scope per run."
+---
+
 # Jobs and options
 
 ## Registration
@@ -89,3 +93,5 @@ The host does not start when a job is invalid: an empty or unparsable `CronSched
 A configuration reload updates a job's schedule and scheduler settings (`SchedulerOptions` members). Values your job reads from its own `IOptions<TJobOptions>` or `IOptionsMonitor<TJobOptions>` behave as in 4.x and are not promised to refresh.
 
 A reload to an empty or invalid expression keeps the old schedule. A reload with an unknown `CronTimeZone` also keeps the previous schedule and logs an error; a job that started with an unknown zone (`ValidateOnStart(false)`) rejects reloads until the zone is fixed. A reload with a configuration value that cannot be bound, such as an unknown `OverlapPolicy`, also keeps the previous schedule and logs an error. A reload to a valid expression with no future occurrence removes the schedule.
+
+Jobs can also be rescheduled at runtime through `IScheduleEditor.UpdateSchedule`. The edit is kept in memory, for one process instance, and an options reload of the job replaces it. Omit the time zone to keep the job's current zone. See [Monitoring](monitoring.md).

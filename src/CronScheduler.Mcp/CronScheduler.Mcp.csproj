@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <Description>A Model Context Protocol (MCP) server for CronScheduler: tools that let AI agents inspect and operate the jobs of an ASP.NET Core application, protected by your authorization policy.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CronScheduler.Extensions\CronScheduler.Extensions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\EndpointAuthorizationGuard.cs" Link="Internal\EndpointAuthorizationGuard.cs" />
+  </ItemGroup>
+
+</Project>

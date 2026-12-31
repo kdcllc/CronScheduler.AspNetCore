@@ -28,7 +28,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("files", nargs="+", help="Cobertura files or glob patterns")
     ap.add_argument("--min", type=float, default=80.0, dest="minimum")
-    ap.add_argument("--packages", default="CronScheduler.Extensions,CronScheduler.AspNetCore")
+    ap.add_argument("--packages", default="CronScheduler.Extensions,CronScheduler.Dashboard,CronScheduler.Mcp")
     ap.add_argument("--summary", default=None)
     args = ap.parse_args()
 
@@ -69,8 +69,9 @@ def main():
                             c, t = int(m.group(1)), int(m.group(2))
                             if key not in branch or c > branch[key][0]:
                                 branch[key] = (c, t)
-    if not present:
-        return fail("error: none of the packages %s is present in the report" % ", ".join(wanted))
+    missing = [x for x in wanted if x not in present]
+    if missing or not wanted:
+        return fail("error: package(s) missing from the report: %s" % (", ".join(missing) or "(none requested)"))
     if not lines:
         return fail("error: the included packages hold zero lines")
 

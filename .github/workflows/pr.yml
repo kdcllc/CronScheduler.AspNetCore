@@ -51,3 +51,9 @@ jobs:
 
       - name: Run Native AOT canary
         run: ./test/CronScheduler.AotCanary/bin/Release/net10.0/linux-x64/publish/CronScheduler.AotCanary
+
+      - name: Publish Native AOT dashboard canary
+        run: dotnet publish test/CronScheduler.Dashboard.AotCanary -c Release -r linux-x64 -warnaserror
+
+      - name: Run Native AOT dashboard canary
+        run: ./test/CronScheduler.Dashboard.AotCanary/bin/Release/net10.0/linux-x64/publish/CronScheduler.Dashboard.AotCanary

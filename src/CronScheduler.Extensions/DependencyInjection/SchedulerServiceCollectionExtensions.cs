@@ -3,10 +3,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 
 using CronScheduler.Extensions.Internal;
+using CronScheduler.Extensions.Monitoring;
 using CronScheduler.Extensions.Scheduler;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -124,6 +126,16 @@ public static class SchedulerServiceCollectionExtensions
 
         services.TryAddSingleton<SchedulerControl>();
         services.TryAddSingleton<ISchedulerControl>(sp => sp.GetRequiredService<SchedulerControl>());
+
+        // monitoring and live schedule edits; SchedulerMonitorOptions is set with services.Configure.
+        services.AddOptions();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<SchedulerMonitorOptions>, SchedulerMonitorOptionsValidator>());
+        services.TryAddSingleton<RunHistoryStore>();
+        services.TryAddSingleton<StartupJobHistory>();
+        services.TryAddSingleton<SchedulerMonitor>();
+        services.TryAddSingleton<ISchedulerMonitor>(sp => sp.GetRequiredService<SchedulerMonitor>());
+        services.TryAddSingleton<ScheduleEditor>();
+        services.TryAddSingleton<IScheduleEditor>(sp => sp.GetRequiredService<ScheduleEditor>());
 
         // an explicit SchedulerBuilder.ValidateOnStart call wins over this default.
         services.TryAddSingleton(new SchedulerValidationSettings(true));
