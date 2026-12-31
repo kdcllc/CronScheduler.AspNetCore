@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -19,7 +20,30 @@ public class DashboardAssetsTests
         using var response = await host.GetAsync("/cron");
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/cron/", response.Headers.Location!.OriginalString);
+        Assert.Equal("cron/", response.Headers.Location!.OriginalString);
+        Assert.Equal("/app/cron/", new Uri(new Uri("http://localhost/app/cron"), response.Headers.Location).AbsolutePath);
+    }
+
+    [Fact]
+    public async Task Redirect_takes_nothing_from_the_request()
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { PathBase = "//evil.example" });
+
+        using var response = await host.GetAsync("/cron?next=//evil.example");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.DoesNotContain("evil.example", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task Pattern_with_a_parameter_last_segment_serves_the_index_without_redirect()
+    {
+        await using var host = await DashboardTestHost.StartAsync(new() { Pattern = "/admin/{tenant}" });
+
+        using var response = await host.GetAsync("/admin/acme");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("<base href=\"/admin/acme/\">", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -50,7 +74,7 @@ public class DashboardAssetsTests
         Assert.Equal(contentType, first.Content.Headers.ContentType!.MediaType);
         Assert.False(first.Headers.ETag!.IsWeak);
 
-        var request = new HttpRequestMessage(HttpMethod.Get, "/cron/assets/" + file);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/cron/assets/" + file);
         request.Headers.Add("X-Test-User", "1");
         request.Headers.IfNoneMatch.Add(first.Headers.ETag);
         using var second = await host.Client.SendAsync(request, TestContext.Current.CancellationToken);

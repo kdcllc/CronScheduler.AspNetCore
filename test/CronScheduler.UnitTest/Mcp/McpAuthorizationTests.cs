@@ -132,9 +132,9 @@ public class McpAuthorizationTests
         await host.StopAsync(TestContext.Current.CancellationToken);
     }
 
-    private static Task<HttpResponseMessage> SendAsync(McpTestHost host, HttpMethod method, bool authenticated = true)
+    private static async Task<HttpResponseMessage> SendAsync(McpTestHost host, HttpMethod method, bool authenticated = true)
     {
-        var request = new HttpRequestMessage(method, "/mcp/cronscheduler");
+        using var request = new HttpRequestMessage(method, "/mcp/cronscheduler");
         request.Headers.Add("Accept", "application/json, text/event-stream");
 
         if (authenticated)
@@ -147,6 +147,6 @@ public class McpAuthorizationTests
             request.Content = new StringContent(Trigger, Encoding.UTF8, "application/json");
         }
 
-        return host.Http.SendAsync(request, TestContext.Current.CancellationToken);
+        return await host.Http.SendAsync(request, TestContext.Current.CancellationToken);
     }
 }

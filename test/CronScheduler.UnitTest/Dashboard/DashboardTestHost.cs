@@ -90,6 +90,8 @@ public sealed record PipelineSettings
     public Action<CronSchedulerDashboardOptions>? Options { get; init; }
 
     public string PathBase { get; init; } = string.Empty;
+
+    public string Pattern { get; init; } = "/cron";
 }
 
 public sealed class DashboardTestHost : IAsyncDisposable
@@ -181,7 +183,7 @@ public sealed class DashboardTestHost : IAsyncDisposable
 
                     app.UseEndpoints(endpoints =>
                     {
-                        var group = endpoints.MapCronSchedulerDashboard();
+                        var group = endpoints.MapCronSchedulerDashboard(settings.Pattern);
 
                         if (settings.RequireAuthorization)
                         {
@@ -198,7 +200,7 @@ public sealed class DashboardTestHost : IAsyncDisposable
         return new DashboardTestHost(host, job);
     }
 
-    public Task<HttpResponseMessage> SendAsync(
+    public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string url,
         string? body = null,
@@ -206,7 +208,7 @@ public sealed class DashboardTestHost : IAsyncDisposable
         bool csrfHeader = true,
         string contentType = "application/json")
     {
-        var request = new HttpRequestMessage(method, url);
+        using var request = new HttpRequestMessage(method, url);
 
         if (authenticated)
         {
@@ -223,7 +225,7 @@ public sealed class DashboardTestHost : IAsyncDisposable
             request.Content = new StringContent(body, Encoding.UTF8, contentType);
         }
 
-        return Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await Client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
     public Task<HttpResponseMessage> GetAsync(string url, bool authenticated = true)

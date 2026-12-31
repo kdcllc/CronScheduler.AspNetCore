@@ -213,7 +213,7 @@ public sealed class IntegrationHost : IAsyncDisposable
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, string? body = null, bool authenticated = true)
     {
-        var request = new HttpRequestMessage(method, url);
+        using var request = new HttpRequestMessage(method, url);
 
         if (authenticated)
         {

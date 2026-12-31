@@ -228,10 +228,16 @@ internal class SchedulerRegistration : ISchedulerRegistration
             change = (true, definition.CronSchedule, previous?.TimeZoneInfo.Id ?? definition.CronTimeZone);
 
             var expression = parse(definition.CronJitterSeed);
-            var now = _timeProvider.GetUtcNow();
-            var next = expression?.GetNextOccurrence(now, timeZone);
+            if (expression == null)
+            {
+                return false;
+            }
 
-            if (expression == null || next == null)
+            var now = _timeProvider.GetUtcNow();
+            var next = expression.GetNextOccurrence(now, timeZone);
+
+            // an expression that never matches, such as February 30, has no next occurrence.
+            if (!next.HasValue)
             {
                 return false;
             }

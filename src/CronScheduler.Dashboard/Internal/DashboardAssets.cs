@@ -8,6 +8,8 @@ using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Net.Http.Headers;
 
 namespace CronScheduler.Dashboard.Internal;
@@ -33,9 +35,9 @@ internal static class DashboardAssets
         var request = context.Request;
 
         // without the trailing slash relative URLs would resolve against the parent path.
-        if (request.Path.Value?.EndsWith('/') != true)
+        if (request.Path.Value?.EndsWith('/') != true && GetRelativeRedirect(context) is string location)
         {
-            context.Response.Redirect(request.PathBase.Add(request.Path).ToUriComponent() + "/" + request.QueryString.ToUriComponent());
+            context.Response.Redirect(location);
 
             return Task.CompletedTask;
         }
@@ -74,6 +76,20 @@ internal static class DashboardAssets
         response.ContentType = asset.ContentType;
         response.ContentLength = asset.Content.Length;
         await response.Body.WriteAsync(asset.Content, context.RequestAborted);
+    }
+
+    /// <summary>
+    /// Builds the trailing slash redirect from the configured route only, so no request data reaches the header.
+    /// A root or parameterized last segment has no such redirect; the base href of the page covers it.
+    /// </summary>
+    private static string? GetRelativeRedirect(HttpContext context)
+    {
+        if (context.GetEndpoint() is RouteEndpoint { RoutePattern.PathSegments: [.., { Parts: [RoutePatternLiteralPart literal] }] })
+        {
+            return Uri.EscapeDataString(literal.Content) + "/";
+        }
+
+        return null;
     }
 
     private static Asset Create(string name, string contentType)

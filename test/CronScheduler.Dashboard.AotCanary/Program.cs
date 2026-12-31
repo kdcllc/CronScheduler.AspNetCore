@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -43,15 +44,18 @@ await app.StartAsync();
 
 using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()), Timeout = TimeSpan.FromSeconds(10) };
 
-var passed =
-    await CheckAsync("/cron/", authenticated: true, HttpStatusCode.OK, "<base href=\"/cron/\">")
-    & await CheckAsync("/cron/assets/app.js", authenticated: true, HttpStatusCode.OK, "X-CronScheduler-Dashboard")
-    & await CheckAsync("/cron/api/jobs", authenticated: true, HttpStatusCode.OK, $"\"name\":\"{jobName}\"")
-    & await CheckAsync("/cron/api/jobs", authenticated: false, HttpStatusCode.Unauthorized, string.Empty);
+// every check runs and prints before the result is decided.
+var results = new List<bool>
+{
+    await CheckAsync("/cron/", authenticated: true, HttpStatusCode.OK, "<base href=\"/cron/\">"),
+    await CheckAsync("/cron/assets/app.js", authenticated: true, HttpStatusCode.OK, "X-CronScheduler-Dashboard"),
+    await CheckAsync("/cron/api/jobs", authenticated: true, HttpStatusCode.OK, $"\"name\":\"{jobName}\""),
+    await CheckAsync("/cron/api/jobs", authenticated: false, HttpStatusCode.Unauthorized, string.Empty)
+};
 
 await app.StopAsync();
 
-return passed ? 0 : 1;
+return results.All(ok => ok) ? 0 : 1;
 
 async Task<bool> CheckAsync(string path, bool authenticated, HttpStatusCode expected, string content)
 {
